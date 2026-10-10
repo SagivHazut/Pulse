@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import type { RewardType } from '../../types';
 import { track } from '../analytics';
 import { duckMusic } from '../audio';
@@ -77,12 +79,28 @@ export async function initAds(): Promise<void> {
   if (ready) return;
   ready = true;
 
-  // Reads the stored consent status without showing anything. The form and the
-  // ATT prompt are deliberately deferred to the first actual ad — see consent.ts.
   try {
     await prepareConsent();
   } catch {
     // Optimistic defaults stand: ads allowed, non-personalised.
+  }
+
+  /**
+   * On iOS, consent (UMP, then the App Tracking Transparency prompt) is gathered
+   * here, before the SDK initialises — not at the first ad.
+   *
+   * Initialising and preloading are already ad requests, and Apple requires the
+   * ATT prompt to come before any data that could be used for tracking leaves
+   * the device. Deferring it to the first "watch ad" tap meant the SDK had
+   * already been talking to Google, and a reviewer who never tapped one never
+   * saw the prompt at all: build 4 was held under Guideline 2.1 for exactly that.
+   */
+  if (Platform.OS === 'ios') {
+    try {
+      await ensureConsentForAds();
+    } catch {
+      // Never block ads, or the game, on a consent failure.
+    }
   }
 
   /**

@@ -42,9 +42,9 @@ import { useUiStore } from './stores/useUiStore';
  * App root.
  *
  * Boot order matters: storage first (everything else reads the player record),
- * then audio and haptics with the player's saved toggles, then ads — which are
- * fire-and-forget, because the game must be fully playable offline and an ad SDK
- * that never initialises should cost nobody a frame.
+ * then audio and haptics with the player's saved toggles, then — once the splash
+ * is gone — ads, which are fire-and-forget, because the game must be fully
+ * playable offline and an ad SDK that never initialises should cost nobody a frame.
  */
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -96,9 +96,6 @@ export default function App() {
         // Audio is a nicety, never a blocker.
       }
 
-      // Deliberately not awaited: ads must never delay first paint.
-      void initAds();
-
       if (!cancelled) setReady(true);
     })();
 
@@ -106,6 +103,16 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  /**
+   * Ads start once the home screen is up, not during boot. On iOS this is where
+   * the tracking prompt appears (see initAds), and a system alert over the splash
+   * reads as the app asking before it has even shown itself. Not awaited: ads
+   * must never hold up play.
+   */
+  useEffect(() => {
+    if (ready && splashDone) void initAds();
+  }, [ready, splashDone]);
 
   if (!ready || !splashDone) {
     return (

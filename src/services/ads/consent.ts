@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { track } from '../analytics';
 import { resolveCanRequestAds, resolvePrivacyOptionsRequired } from './consentRules';
@@ -11,10 +11,13 @@ import { adsConsentAvailable } from './native';
  *
  * Two rules from the brief shape this file:
  *
- *  - **Never prompt on launch.** `prepareConsent` runs at boot but only *reads*
- *    the stored status; it shows nothing. The form and the ATT prompt appear from
- *    `ensureConsentForAds`, which the ad facade calls the first time an ad is
- *    actually about to be offered — a moment the player initiated.
+ *  - **Ask before the ads SDK starts, not at the first ad.** `prepareConsent`
+ *    only *reads* the stored status. `ensureConsentForAds` shows the form and the
+ *    ATT prompt; on iOS the facade calls it as soon as the home screen is up and
+ *    before the SDK initialises, because initialising and preloading are already
+ *    ad requests and Apple requires the ATT prompt to come first. It was once
+ *    deferred to the first "watch ad" tap, and App Review rejected that build
+ *    for having no visible prompt. Elsewhere it still runs at the first ad.
  *  - **Never block gameplay.** Every path resolves. A missing SDK, a form that
  *    will not load, no network — all degrade to "ads may run non-personalised",
  *    and the game is unaffected either way.
@@ -120,6 +123,24 @@ function loadAdsConsent(): AdsConsentApi | null {
   }
 }
 
+/**
+ * Resolve once the app is in the foreground.
+ *
+ * iOS drops an ATT request made while the app is not active — no prompt, and
+ * the status stays undetermined — so asking during a launch transition can
+ * silently waste the one chance this session gets.
+ */
+function untilActive(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      sub.remove();
+      resolve();
+    });
+  });
+}
+
 function loadTracking() {
   try {
     return require('expo-tracking-transparency') as {
@@ -173,8 +194,9 @@ export async function prepareConsent(): Promise<ConsentState> {
 /**
  * Show the consent form and the ATT prompt if needed, once per session.
  *
- * Called immediately before the first ad. Later calls return the cached result,
- * so only the first ad pays any latency.
+ * On iOS the facade calls this at startup, before the ads SDK initialises;
+ * elsewhere, immediately before the first ad. Later calls return the cached
+ * result.
  */
 export async function ensureConsentForAds(): Promise<ConsentState> {
   if (state.gathered) return state;
@@ -198,6 +220,7 @@ export async function ensureConsentForAds(): Promise<ConsentState> {
       const tracking = loadTracking();
       if (tracking?.requestTrackingPermissionsAsync) {
         try {
+          await untilActive();
           const result = await tracking.requestTrackingPermissionsAsync();
           state.trackingAllowed = result?.granted ?? false;
         } catch {
