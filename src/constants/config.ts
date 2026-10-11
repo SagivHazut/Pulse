@@ -98,8 +98,13 @@ export const GENERATION_CONFIG = {
 export const TENSION_CONFIG = {
   /** Occupancy at which the board starts to feel uneasy. */
   warn: 0.75,
-  /** Occupancy at which tension peaks. */
-  danger: 0.9,
+  /**
+   * Occupancy at which tension peaks. Tension is only read off settled boards,
+   * which never hold a full line, so 8x8 tops out at 56/64 = 0.875. This must
+   * sit below that: at 0.9 the peak, the fastest danger pulse and `near_fail`
+   * were all unreachable. 0.85 is reached at 55 cells.
+   */
+  danger: 0.85,
 } as const;
 
 export const REVIVE_CONFIG = {

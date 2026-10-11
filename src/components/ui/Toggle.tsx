@@ -3,7 +3,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { useTheme } from '../../hooks/useTheme';
-import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACING } from '../../theme/tokens';
+import {
+  FONT_SIZE,
+  FONT_WEIGHT,
+  RADIUS,
+  SCROLL_PRESS_DELAY,
+  SPACING,
+} from '../../theme/tokens';
 import { PressableScale } from './PressableScale';
 
 type Props = {
@@ -18,7 +24,9 @@ export function Toggle({ label, description, value, onChange }: Props) {
   const knob = useSharedValue(value ? 1 : 0);
 
   useEffect(() => {
-    knob.value = withSpring(value ? 1 : 0, { damping: 16, stiffness: 260 });
+    // `mass` is pinned: Reanimated 4 defaults it to 4, which overshot the knob
+    // about 10pt past the end of its 22pt travel.
+    knob.value = withSpring(value ? 1 : 0, { damping: 16, stiffness: 260, mass: 1 });
   }, [value, knob]);
 
   const knobStyle = useAnimatedStyle(() => ({
@@ -33,6 +41,8 @@ export function Toggle({ label, description, value, onChange }: Props) {
       onPress={() => onChange(!value)}
       haptic="selection"
       scaleTo={0.985}
+      // Only used inside the Settings ScrollView. Make this a prop if that changes.
+      unstable_pressDelay={SCROLL_PRESS_DELAY}
       accessibilityRole="switch"
       accessibilityState={{ checked: value }}
       accessibilityLabel={label}

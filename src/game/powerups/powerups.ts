@@ -1,5 +1,13 @@
-import type { Board, Coord, PowerUpInventory, PowerUpKind, PowerType } from '../../types';
-import { boardSize, cloneBoard, coordKey } from '../engine/board';
+import type {
+  Board,
+  Coord,
+  PowerTrigger,
+  PowerUpInventory,
+  PowerUpKind,
+  PowerType,
+} from '../../types';
+import { countFilled, isInside } from '../engine/board';
+import { bombArea, lightningArea, resolveFrom } from '../engine/lines';
 
 export const POWER_UP_KINDS: readonly PowerUpKind[] = ['bomb', 'lightning', 'shuffle'];
 
@@ -58,9 +66,20 @@ export function consumePowerUp(
   return { ...inventory, [kind]: inventory[kind] - 1 };
 }
 
+/**
+ * Can a held power-up still change a position where no piece fits? Refresh
+ * re-deals the hand; Bomb and Bolt need something on the board to hit.
+ */
+export function canStillAct(inventory: PowerUpInventory, board: Board): boolean {
+  if (inventory.shuffle > 0) return true;
+  return (inventory.bomb > 0 || inventory.lightning > 0) && countFilled(board) > 0;
+}
+
 export type PowerUpResult = {
   board: Board;
   clearedCells: Coord[];
+  /** Power tiles caught in the blast, which fire exactly as they would in a line clear. */
+  triggers: PowerTrigger[];
 };
 
 /**
@@ -68,29 +87,13 @@ export type PowerUpResult = {
  * the UI can play the same burst animation a line clear uses.
  */
 export function applyPowerUp(board: Board, kind: PowerUpKind, target: Coord): PowerUpResult {
-  const { rows, columns } = boardSize(board);
-  const seen = new Set<string>();
-  const clearedCells: Coord[] = [];
-  const next = cloneBoard(board);
-
-  const destroy = (row: number, col: number) => {
-    if (row < 0 || col < 0 || row >= rows || col >= columns) return;
-    const key = coordKey(row, col);
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (next[row][col] === null) return;
-    next[row][col] = null;
-    clearedCells.push({ row, col });
-  };
-
-  if (kind === 'bomb') {
-    for (let r = target.row - 1; r <= target.row + 1; r += 1) {
-      for (let c = target.col - 1; c <= target.col + 1; c += 1) destroy(r, c);
-    }
-  } else if (kind === 'lightning') {
-    for (let c = 0; c < columns; c += 1) destroy(target.row, c);
-    for (let r = 0; r < rows; r += 1) destroy(r, target.col);
-  }
-
-  return { board: next, clearedCells };
+  const area =
+    kind === 'bomb'
+      ? bombArea(board, target)
+      : kind === 'lightning'
+        ? lightningArea(board, target)
+        : [];
+  const seeds = area.filter((c) => isInside(board, c.row, c.col));
+  const { board: next, clearedCells, triggers } = resolveFrom(board, seeds);
+  return { board: next, clearedCells, triggers };
 }

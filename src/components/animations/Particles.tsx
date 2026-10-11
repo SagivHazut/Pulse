@@ -20,7 +20,14 @@ import Animated, {
  * Now {@link POOL_SIZE} particles are mounted once with the screen and stay
  * mounted. A burst writes one array of specs and restarts one progress value;
  * every particle reads its own slot on the UI thread. A clear costs two shared
- * value writes and no React work at all.
+ * value writes and no React work in the frame it lands.
+ *
+ * Not none at all: every view Reanimated writes is re-rendered by React once
+ * more a second or two later, when it syncs settled animation props back. So a
+ * particle with nothing to show — an unused slot, or one whose life is over —
+ * must return the same primitive-only style every frame, which Reanimated's
+ * shallow compare skips. A fresh transform array never compares equal, and
+ * idle slots used to be written on every frame of every burst.
  */
 
 type Spec = {
@@ -58,9 +65,11 @@ const Particle = memo(function Particle({
   const style = useAnimatedStyle(() => {
     const spec = specs.value[index] ?? IDLE;
     const p = Math.min(1, progress.value / spec.life);
+    const opacity = spec.size === 0 ? 0 : 1 - p * p;
+    if (opacity <= 0) return { opacity: 0 };
     return {
       backgroundColor: spec.color,
-      opacity: spec.size === 0 ? 0 : 1 - p * p,
+      opacity,
       transform: [
         { translateX: spec.x - BASE_SIZE / 2 + spec.dx * p },
         // A little gravity keeps the burst from looking like a starburst decal.
@@ -82,7 +91,13 @@ type Props = {
   enabled?: boolean;
 };
 
-export function ParticleField({ nonce, points, colors, intensity = 1, enabled = true }: Props) {
+export const ParticleField = memo(function ParticleField({
+  nonce,
+  points,
+  colors,
+  intensity = 1,
+  enabled = true,
+}: Props) {
   const specs = useSharedValue<Spec[]>([]);
   const progress = useSharedValue(1);
   const lastNonce = useRef(0);
@@ -124,7 +139,7 @@ export function ParticleField({ nonce, points, colors, intensity = 1, enabled = 
       ))}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   particle: {

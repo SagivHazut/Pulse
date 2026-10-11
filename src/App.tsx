@@ -12,7 +12,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { MockAdOverlay } from './components/ads/MockAdOverlay';
-import { Toast } from './components/ui/Toast';
+import { ToastHost } from './components/ui/Toast';
 import { useTheme } from './hooks/useTheme';
 import { initAds } from './services/ads';
 import {
@@ -36,7 +36,6 @@ import { useMonetizationStore } from './stores/useMonetizationStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { useRouterStore } from './stores/useRouterStore';
 import { useSettingsStore } from './stores/useSettingsStore';
-import { useUiStore } from './stores/useUiStore';
 
 /**
  * App root.
@@ -140,13 +139,6 @@ function ThemedStatusBar() {
   return <StatusBar style={theme.mode === 'dark' ? 'light' : 'dark'} />;
 }
 
-/** Owns the toast subscription, so showing one re-renders the toast alone. */
-function ToastHost() {
-  const toast = useUiStore((s) => s.toast);
-  const dismissToast = useUiStore((s) => s.dismissToast);
-  return <Toast message={toast} onDismiss={dismissToast} />;
-}
-
 function RootNavigator() {
   const route = useRouterStore((s) => s.route);
   const go = useRouterStore((s) => s.go);
@@ -166,15 +158,23 @@ function RootNavigator() {
     if (route === 'splash') go('home');
   }, [route, go]);
 
-  /** Snapshot the run and pause music whenever the app leaves the foreground. */
+  /**
+   * Land the turn, snapshot the run and pause music whenever the app leaves the
+   * foreground.
+   *
+   * `settleNow` rather than `persist`: mid-clear the status is 'clearing', which
+   * `persist` skips, and Android freezes JS timers from onHostPause — so the
+   * clear's second beat (or the game-over delay) could not run until the app came
+   * back. A process killed in between lost that turn, or handed the player a free
+   * undo of the move that ended their run.
+   */
   const handleAppState = useCallback(
     (next: AppStateStatus) => {
       const wasActive = appState.current === 'active';
       appState.current = next;
 
       if (wasActive && next.match(/inactive|background/)) {
-        const game = useGameStore.getState();
-        if (game.status === 'playing') game.persist();
+        useGameStore.getState().settleNow();
         stopMusic();
       } else if (!wasActive && next === 'active') {
         startMusic();
@@ -193,9 +193,17 @@ function RootNavigator() {
    *
    * This app uses a tiny custom router rather than React Navigation, so nothing
    * handles the system back button for free — without this, pressing back
-   * anywhere would close the app outright, including mid-run. Returning to Home
-   * is safe from any screen: the run is snapshotted after every settled turn, so
-   * it is offered again as CONTINUE rather than lost.
+   * anywhere would close the app outright, including mid-run.
+   *
+   * Screens with an on-screen back arrow — Settings, Privacy, Themes — go where
+   * that arrow goes. Settings can be opened mid-run from the HUD, and always
+   * going Home there dropped the player out of the run they were checking a
+   * setting in.
+   *
+   * Everywhere else (the board) returns Home, which is safe: the pending turn is
+   * landed first and the run is snapshotted, so it is offered again as CONTINUE
+   * rather than lost — and a game over still waiting out its delay is banked
+   * before Home reads the save, rather than deleting it behind a CONTINUE button.
    *
    * From Home we return false and let the OS close the app, which is the
    * behaviour Android users expect.
@@ -203,8 +211,13 @@ function RootNavigator() {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (useRouterStore.getState().route === 'home') return false;
-      if (useGameStore.getState().status === 'playing') useGameStore.getState().persist();
+      const { route, back } = useRouterStore.getState();
+      if (route === 'home') return false;
+      if (route === 'settings' || route === 'privacy' || route === 'themes') {
+        back();
+        return true;
+      }
+      useGameStore.getState().settleNow();
       go('home');
       return true;
     });

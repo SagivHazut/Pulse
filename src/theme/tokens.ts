@@ -41,6 +41,18 @@ export const FONT_WEIGHT = {
 export const HIT_SLOP = { top: 10, bottom: 10, left: 10, right: 10 } as const;
 export const MIN_TAP_TARGET = 44;
 
+/**
+ * How long a touch inside a ScrollView waits before it counts as a press-in.
+ *
+ * Pressability fires `onPressIn` on touch-down by default, before the ScrollView
+ * has claimed the gesture, so every scroll that started on a card ticked a haptic
+ * and shrank the card. A scroll that takes over within this window cancels the
+ * press silently; a tap released sooner still gets its press-in and press-out.
+ * Matches RN's old Touchable highlight delay. Only for pressables inside a
+ * ScrollView — everywhere else a press should answer instantly.
+ */
+export const SCROLL_PRESS_DELAY = 130;
+
 export const ELEVATION = {
   card: {
     shadowColor: '#000',

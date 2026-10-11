@@ -1,4 +1,4 @@
-import { PROGRESSION } from '../../constants/config';
+import { GAME_CONFIG, PROGRESSION } from '../../constants/config';
 import { createRng } from '../../utils/rng';
 import { evaluateAchievements, type AchievementStats } from '../achievements';
 import { dailyRewardAmount, dayKey, evaluateDaily } from '../dailyReward';
@@ -94,6 +94,16 @@ describe('daily reward', () => {
     expect(state.day).toBe(1);
   });
 
+  // A westward flight or a date-line crossing puts "today" one day behind a
+  // claim made a few hours ago. Offering day 1 there wiped the streak.
+  it('neither re-offers nor resets the streak one day after a westward time-zone change', () => {
+    const state = evaluateDaily('2026-10-12', 6, new Date('2026-10-11T21:30:00'));
+    expect(state).toMatchObject({ claimable: false, streak: 6, day: 6 });
+    // And the streak carries on once the calendar catches up.
+    const later = evaluateDaily('2026-10-12', 6, new Date('2026-10-13T09:00:00'));
+    expect(later).toMatchObject({ claimable: true, streak: 6, day: 7 });
+  });
+
   it('handles a clock that moved backwards without punishing the player', () => {
     const state = evaluateDaily('2027-01-01', 4, new Date('2026-08-08T09:00:00'));
     expect(state.claimable).toBe(true);
@@ -114,8 +124,19 @@ describe('tension', () => {
   });
 
   it('ramps between the thresholds and saturates', () => {
-    expect(tensionFromOccupancy(0.825)).toBeCloseTo(0.5);
+    expect(tensionFromOccupancy(0.8)).toBeCloseTo(0.5);
     expect(tensionFromOccupancy(0.95)).toBe(1);
     expect(tensionLevel(0.95)).toBe('danger');
+  });
+
+  // Tension is read off settled boards, which never hold a full line, so every
+  // row keeps at least one hole. At the old 0.9 threshold the peak (and the
+  // `near_fail` event) could never be reached on 8x8.
+  it('peaks on a board a real run can reach', () => {
+    const cells = GAME_CONFIG.rows * GAME_CONFIG.columns;
+    const mostSettled = cells - Math.max(GAME_CONFIG.rows, GAME_CONFIG.columns);
+    expect(tensionFromOccupancy(mostSettled / cells)).toBe(1);
+    // One hole short of that — still a realistic last-gasp board.
+    expect(tensionFromOccupancy((mostSettled - 1) / cells)).toBe(1);
   });
 });

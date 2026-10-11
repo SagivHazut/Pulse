@@ -25,6 +25,11 @@ import { useDragStore } from '../../stores/useDragStore';
 
 type Props = {
   board: BoardType;
+  /**
+   * The board with any cells mid-burst already removed — what the next move is
+   * actually checked against. See GameScreen's `settledBoard`.
+   */
+  settledBoard: BoardType;
   clearingCells: readonly Coord[];
   metrics: BoardMetrics;
   tension: number;
@@ -40,6 +45,7 @@ const COLUMNS = GAME_CONFIG.columns;
 
 export function Board({
   board,
+  settledBoard,
   clearingCells,
   metrics,
   tension,
@@ -65,18 +71,21 @@ export function Board({
   /**
    * Lines the current preview would complete. Recomputed only when the snapped
    * target changes, so this never runs during a drag frame.
+   *
+   * Judged against the settled board: during a clear's burst, the displayed one
+   * still holds the bursting rows, and every hover lit them up again.
    */
   const completing = useMemo(() => {
     if (!preview?.valid || !draggingPiece) return null;
     try {
-      const next = placePiece(board, draggingPiece, preview.row, preview.col).board;
+      const next = placePiece(settledBoard, draggingPiece, preview.row, preview.col).board;
       const lines = findCompletedLines(next);
       if (lines.rows.length === 0 && lines.cols.length === 0) return null;
       return lines;
     } catch {
       return null;
     }
-  }, [board, draggingPiece, preview]);
+  }, [settledBoard, draggingPiece, preview]);
 
   // --- tension pulse -------------------------------------------------------
   const pulse = useSharedValue(0);
@@ -153,18 +162,24 @@ export function Board({
         },
       ]}
     >
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            borderRadius: RADIUS.xl,
-            borderWidth: 2,
-            borderColor: theme.colors.danger,
-          },
-          tensionStyle,
-        ]}
-      />
+      {/*
+        The pulse animates a borderless wrapper. On iOS, animating opacity on a
+        bordered view re-rasterises its border image every frame — and this
+        pulse runs for as long as the board is crowded, which is exactly when
+        the big multi-line clears happen.
+      */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, tensionStyle]}>
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              borderRadius: RADIUS.xl,
+              borderWidth: 2,
+              borderColor: theme.colors.danger,
+            },
+          ]}
+        />
+      </Animated.View>
 
       <Pressable
         ref={gridRef}

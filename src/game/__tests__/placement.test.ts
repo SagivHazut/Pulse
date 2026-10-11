@@ -8,7 +8,7 @@ import {
   placePiece,
   snapToNearestValid,
 } from '../engine/placement';
-import { makeBoard, makePiece } from './helpers';
+import { boardToAscii, makeBoard, makePiece } from './helpers';
 
 describe('canPlacePiece', () => {
   it('accepts a piece on empty space', () => {
@@ -62,6 +62,23 @@ describe('placePiece', () => {
     const result = placePiece(board, makePiece(['#B']), 0, 0);
     expect(result.board[0][0]?.power).toBeNull();
     expect(result.board[0][1]?.power).toBe('bomb');
+  });
+
+  // Overwriting turned the power tile into a Prism and deleted its effect unfired.
+  it('never lets a Prism erase a power tile it covers', () => {
+    const board = makeBoard(['.B..', '....', '....', '....']);
+    const result = placePiece(board, makePiece(['#R']), 0, 0);
+    expect(boardToAscii(result.board)[0]).toBe('#B..');
+    // Only the tile that landed on an empty cell counts as placed.
+    expect(result.tilesPlaced).toBe(1);
+    expect(result.cells).toEqual([{ row: 0, col: 0 }]);
+  });
+
+  it('still lets a Prism cover a plain filled cell', () => {
+    const board = makeBoard(['.#..', '....', '....', '....']);
+    const result = placePiece(board, makePiece(['#R']), 0, 0);
+    expect(boardToAscii(result.board)[0]).toBe('#R..');
+    expect(result.tilesPlaced).toBe(2);
   });
 
   it('throws rather than corrupting the board on an invalid placement', () => {

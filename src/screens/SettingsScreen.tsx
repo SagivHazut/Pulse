@@ -24,7 +24,7 @@ import { useRouterStore } from '../stores/useRouterStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { showToast } from '../stores/useUiStore';
 import { APP_VERSION } from '../constants/app';
-import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACING } from '../theme/tokens';
+import { FONT_SIZE, FONT_WEIGHT, RADIUS, SCROLL_PRESS_DELAY, SPACING } from '../theme/tokens';
 
 export function SettingsScreen() {
   const theme = useTheme();
@@ -236,7 +236,12 @@ export function SettingsScreen() {
             : ''}
         </Text>
 
-        <PressableScale onPress={() => go('themes')} sound={false} style={styles.themeLink}>
+        <PressableScale
+          onPress={() => go('themes')}
+          sound={false}
+          unstable_pressDelay={SCROLL_PRESS_DELAY}
+          style={styles.themeLink}
+        >
           <Text style={{ color: theme.colors.accent, fontWeight: FONT_WEIGHT.bold }}>
             Change theme →
           </Text>
@@ -278,8 +283,15 @@ function StatRow({ label, value }: { label: string; value: string }) {
 
 function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
   const theme = useTheme();
+  // Only ever inside the Settings ScrollView, so a scroll that starts on the row
+  // must not fire its press feedback.
   return (
-    <PressableScale onPress={onPress} scaleTo={0.99} style={styles.statRow}>
+    <PressableScale
+      onPress={onPress}
+      scaleTo={0.99}
+      unstable_pressDelay={SCROLL_PRESS_DELAY}
+      style={styles.statRow}
+    >
       <Text style={{ color: theme.colors.textSecondary, fontSize: FONT_SIZE.body }}>{label}</Text>
       <Text style={{ color: theme.colors.textMuted, fontSize: FONT_SIZE.body }}>›</Text>
     </PressableScale>

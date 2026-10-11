@@ -23,7 +23,34 @@ export type DragMotion = {
    * cleaning up, so a stale callback cannot cancel a newer drag.
    */
   session: SharedValue<number>;
+  /**
+   * Session of the drag whose finger is down; 0 when no finger is.
+   *
+   * Every tray slot has its own pan, and they all write this one motion bag.
+   * Without an owner, a second finger, a thumb or a palm resting on another
+   * piece started a second drag mid-drag: it swapped the piece being drawn,
+   * snapped it to the other slot, and fought the first finger for its position.
+   */
+  owner: SharedValue<number>;
+  /**
+   * Id of the piece the drag layer is drawing and the tray is hiding; '' when
+   * none. Kept on the UI thread so picking a piece up never waits for a React
+   * render — during the stall after a big clear, it used to: the finger moved
+   * with nothing under it, or with the *previous* piece, while the grabbed one
+   * sat in its slot.
+   */
+  pieceId: SharedValue<string>;
+  /**
+   * Pieces dropped on the board that the store has not drawn yet, with where
+   * they settled (drag-layer coordinates of the piece centre). Each stays drawn
+   * there, and hidden in the tray, until the commit that places it removes it
+   * from the hand — even if the next piece is picked up first, which is exactly
+   * what a fast player does while JS is still busy with a big clear.
+   */
+  landed: SharedValue<LandedPiece[]>;
 };
+
+export type LandedPiece = { id: string; x: number; y: number };
 
 export type DragContextValue = {
   metrics: BoardMetrics;
@@ -37,7 +64,8 @@ export type DragContextValue = {
   occupancy: SharedValue<number[]>;
   motion: DragMotion;
 
-  onDrop: (pieceId: string, row: number, col: number) => void;
+  /** True when the piece was placed; false hands it back to the tray. */
+  onDrop: (pieceId: string, row: number, col: number) => boolean;
   onInvalidDrop: () => void;
   enabled: boolean;
 };

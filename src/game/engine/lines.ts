@@ -59,8 +59,8 @@ export function lineCoords(board: Board, lines: CompletedLines): Coord[] {
   return out;
 }
 
-/** Cells a bomb tile destroys: the 3x3 neighbourhood around it. */
-function bombArea(board: Board, origin: Coord): Coord[] {
+/** Cells a bomb destroys — tile or toolbar Bomb: the 3x3 neighbourhood around it. */
+export function bombArea(board: Board, origin: Coord): Coord[] {
   const { rows, columns } = boardSize(board);
   const out: Coord[] = [];
   for (let r = origin.row - 1; r <= origin.row + 1; r += 1) {
@@ -72,8 +72,8 @@ function bombArea(board: Board, origin: Coord): Coord[] {
   return out;
 }
 
-/** Cells a lightning tile destroys: its full row and column. */
-function lightningArea(board: Board, origin: Coord): Coord[] {
+/** Cells a lightning strike destroys — tile or toolbar Bolt: its full row and column. */
+export function lightningArea(board: Board, origin: Coord): Coord[] {
   const { rows, columns } = boardSize(board);
   const out: Coord[] = [];
   for (let c = 0; c < columns; c += 1) out.push({ row: origin.row, col: c });
@@ -84,11 +84,16 @@ function lightningArea(board: Board, origin: Coord): Coord[] {
 const AREA_POWERS: ReadonlySet<PowerType> = new Set<PowerType>(['bomb', 'lightning']);
 
 /**
- * Resolve a turn's clears: complete lines first, then any power tiles caught in
- * them, cascading into power tiles those destroy. Cascades are bounded by the
- * board size, so this always terminates.
+ * Clear `seeds`, then fire any power tiles among them, cascading into power
+ * tiles those destroy. Cascades are bounded by the board size, so this always
+ * terminates.
+ *
+ * Line clears and the toolbar Bomb/Bolt both start here. The toolbar used to
+ * null its area directly, so a Freeze, Pulse, Bomb or Bolt tile it hit simply
+ * vanished unfired — the same tile did something or nothing depending on what
+ * destroyed it, which contradicts the cascade rule in the README.
  */
-export function resolveClears(board: Board, lines: CompletedLines): ClearOutcome {
+export function resolveFrom(board: Board, seeds: readonly Coord[]): Omit<ClearOutcome, 'lines'> {
   const cleared = new Set<string>();
   const clearedCells: Coord[] = [];
   const triggers: PowerTrigger[] = [];
@@ -105,7 +110,7 @@ export function resolveClears(board: Board, lines: CompletedLines): ClearOutcome
   // Queue of cells whose power effect still needs to fire.
   const pending: Coord[] = [];
 
-  for (const coord of lineCoords(board, lines)) {
+  for (const coord of seeds) {
     if (markCleared(coord)) pending.push(coord);
   }
 
@@ -139,10 +144,17 @@ export function resolveClears(board: Board, lines: CompletedLines): ClearOutcome
   return {
     board: next,
     clearedCells,
-    lines,
     triggers,
     perfectClear: clearedCells.length > 0 && countFilled(next) === 0,
   };
+}
+
+/**
+ * Resolve a turn's clears: complete lines first, then any power tiles caught in
+ * them, cascading into power tiles those destroy.
+ */
+export function resolveClears(board: Board, lines: CompletedLines): ClearOutcome {
+  return { ...resolveFrom(board, lineCoords(board, lines)), lines };
 }
 
 /** Convenience: detect and resolve in one step. */

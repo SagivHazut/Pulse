@@ -160,6 +160,15 @@ export type SavedSession = {
    * resumed run look unbanked and pays it out a second time in full.
    */
   banked?: BankedRun;
+  /**
+   * Run flags `endRun` turns into the Spotless and Charged achievements, and the
+   * power-tile cooldown. Optional so older saves stay readable. Without them a
+   * resumed run forgot a perfect clear or power trigger it had already earned,
+   * and quitting to Home reset the cooldown on power pieces.
+   */
+  hadPerfectClear?: boolean;
+  usedPowerBlock?: boolean;
+  handsSincePower?: number;
   savedAt: number;
 };
 

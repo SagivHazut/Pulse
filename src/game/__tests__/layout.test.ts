@@ -2,9 +2,11 @@ import {
   CHROME_HEIGHT,
   MAX_BOARD_WIDTH,
   MIN_BOARD_SIZE,
+  SAFE_AREA_ALLOWANCE,
   TUTORIAL_CARD_HEIGHT,
   canReserveHeight,
   computeBoardMetricsWith,
+  layoutHeight,
   tutorialReserve,
 } from '../boardMetrics';
 
@@ -238,6 +240,41 @@ describe('tray piece fit', () => {
   it('never draws tray pieces larger than the design scale', () => {
     for (const [width, height] of TRAY_VIEWPORTS) {
       expect(computeBoardMetrics(width, height).trayScale).toBeLessThanOrEqual(0.58);
+    }
+  });
+});
+
+describe('layoutHeight', () => {
+  it('leaves screens whose padding fits the chrome budget unchanged', () => {
+    // iPhone SE: 20pt status bar + 4pt margin on top, 16pt minimum margin below.
+    expect(layoutHeight(667, 24, 16)).toBe(667);
+    expect(layoutHeight(667, 0, 0)).toBe(667);
+  });
+
+  it('charges the padding a Face ID iPhone adds beyond the allowance', () => {
+    // 62pt + 4pt on top, 34pt home indicator below.
+    expect(layoutHeight(874, 66, 34)).toBe(874 - (100 - SAFE_AREA_ALLOWANCE));
+  });
+
+  it('keeps the tutorial board inside its slot on a Face ID iPhone', () => {
+    const height = layoutHeight(874, 66, 34);
+    const reserved = tutorialReserve(height, true);
+    expect(reserved).toBe(TUTORIAL_CARD_HEIGHT);
+    const { boardSize } = computeBoardMetricsWith(402, height, Math.round, reserved);
+    // Real chrome (420 budget + the 40pt of insets it did not cover) plus the card.
+    expect(boardSize + CHROME_HEIGHT + 40 + TUTORIAL_CARD_HEIGHT).toBeLessThanOrEqual(874);
+  });
+
+  it('does not change the board size without the tutorial on common phones', () => {
+    const phones: [number, number, number, number][] = [
+      [402, 874, 66, 34], // iPhone 17
+      [440, 956, 66, 34], // iPhone 17 Pro Max
+      [390, 844, 51, 34], // iPhone 16e
+    ];
+    for (const [width, height, top, bottom] of phones) {
+      expect(computeBoardMetricsWith(width, layoutHeight(height, top, bottom), Math.round).boardSize).toBe(
+        computeBoardMetricsWith(width, height, Math.round).boardSize,
+      );
     }
   });
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Confetti } from '../components/animations/Confetti';
@@ -7,7 +7,12 @@ import { Sheet } from '../components/ui/Sheet';
 import { REVIVE_CONFIG } from '../constants/config';
 import { getMode } from '../game/modes';
 import { useTheme } from '../hooks/useTheme';
-import { showInterstitial, showRewarded } from '../services/ads';
+import {
+  AD_UNAVAILABLE_MESSAGE,
+  showInterstitial,
+  showRewarded,
+  type RewardOutcome,
+} from '../services/ads';
 import { playSfx } from '../services/audio';
 import { useGameStore } from '../stores/useGameStore';
 import { useMonetizationStore } from '../stores/useMonetizationStore';
@@ -17,8 +22,15 @@ import { useSettingsStore } from '../stores/useSettingsStore';
 import { showToast } from '../stores/useUiStore';
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SPACING } from '../theme/tokens';
 
-type Props = {
-  rescueOffersUsed: number;
+/**
+ * What a rewarded offer reports when `showRewarded` rejects outright rather
+ * than settling — consent setup throwing, say. Nothing was granted: the reward
+ * is only paid once the ad has resolved.
+ */
+const REJECTED: RewardOutcome = {
+  earned: false,
+  reason: 'error',
+  message: AD_UNAVAILABLE_MESSAGE,
 };
 
 /**
@@ -30,7 +42,7 @@ type Props = {
  * banked by the store the instant it ends, so this screen only reports what
  * already happened.
  */
-export function GameOverSheet({ rescueOffersUsed }: Props) {
+export function GameOverSheet() {
   const theme = useTheme();
   const go = useRouterStore((s) => s.go);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
@@ -47,6 +59,10 @@ export function GameOverSheet({ rescueOffersUsed }: Props) {
   const highScore = usePlayerStore((s) => s.highScores[mode]);
 
   const canRevive = useMonetizationStore((s) => s.canRevive);
+  // The same counter `canRevive` reads, so the footnote and the missing revive
+  // button can never disagree. It used to read the shop's rescue-ad counter,
+  // which has nothing to do with revives — the note almost never appeared.
+  const revivesUsed = useMonetizationStore((s) => s.revivesUsedThisRun);
   const registerRevive = useMonetizationStore((s) => s.registerRevive);
   const shouldShowInterstitial = useMonetizationStore((s) => s.shouldShowInterstitial);
   const registerInterstitialShown = useMonetizationStore((s) => s.registerInterstitialShown);
@@ -55,56 +71,145 @@ export function GameOverSheet({ rescueOffersUsed }: Props) {
   // The run was already banked by the store when it ended, so this screen is a
   // pure view — nothing here can double-award or be missed by a force-quit.
   const [coinsDoubled, setCoinsDoubled] = useState(false);
+  /** Disables every button while an action is in flight. */
   const [busy, setBusy] = useState(false);
+  /**
+   * The same lock, set synchronously: `busy` only takes effect on the next
+   * render, and a tap delivered before then — a stalled JS thread can hand over
+   * a whole second tap in one batch — still sees the old one. Every action
+   * takes it, not just the exits: a NEW GAME that slipped in under a revive
+   * started a run for the revive ad to present over.
+   */
+  const actionLock = useRef(false);
+  /** False once the sheet has gone, so nothing deferred acts on what replaced it. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /**
+   * This game over is still the one on screen. Read live, not from a render:
+   * the sheet outlives its run by a commit — a revive has set 'playing', and
+   * released the lock, before React removes the sheet.
+   */
+  const isCurrent = useCallback(
+    () => mounted.current && useGameStore.getState().status === 'gameover',
+    [],
+  );
+
+  /**
+   * Runs `action` unless another is already running, holding every button until
+   * it settles — rejected or not, so no failure can leave the sheet stuck with
+   * its buttons disabled. Nothing starts once this game over has been left, so
+   * not even a stray tap in that last commit can show an ad over the next run.
+   */
+  const exclusive = useCallback(
+    async (action: () => Promise<void>) => {
+      if (actionLock.current || !isCurrent()) return;
+      actionLock.current = true;
+      setBusy(true);
+      try {
+        await action();
+      } finally {
+        actionLock.current = false;
+        setBusy(false); // A no-op once the action has unmounted the sheet.
+      }
+    },
+    [isCurrent],
+  );
 
   const maybeInterstitial = useCallback(async () => {
     if (!shouldShowInterstitial()) return;
     setAdInFlight(true);
-    const shown = await showInterstitial();
-    setAdInFlight(false);
+    let shown = false;
+    try {
+      shown = await showInterstitial();
+    } finally {
+      setAdInFlight(false);
+    }
     if (shown) registerInterstitialShown();
   }, [registerInterstitialShown, setAdInFlight, shouldShowInterstitial]);
 
-  const handleRevive = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    setAdInFlight(true);
-    let revived = false;
-    const result = await showRewarded('revive', () => {
-      revived = true;
-      registerRevive();
-      reviveRun();
-    });
-    setAdInFlight(false);
-    setBusy(false);
-    if (revived) showToast('BACK IN!', 'success');
-    else if (result.message) showToast(result.message, 'warning');
-  }, [busy, registerRevive, reviveRun, setAdInFlight]);
+  const handleRevive = useCallback(
+    () =>
+      exclusive(async () => {
+        setAdInFlight(true);
+        let revived = false;
+        let result: RewardOutcome;
+        try {
+          result = await showRewarded('revive', () => {
+            // The reward arrives when the ad closes. If the run is no longer
+            // over by then, reviving would clear cells off whatever run replaced
+            // it and spend that run's revive.
+            if (useGameStore.getState().status !== 'gameover') return;
+            revived = true;
+            registerRevive();
+            reviveRun();
+          });
+        } catch {
+          result = REJECTED;
+        } finally {
+          setAdInFlight(false);
+        }
+        if (revived) showToast('BACK IN!', 'success');
+        else if (result.message) showToast(result.message, 'warning');
+      }),
+    [exclusive, registerRevive, reviveRun, setAdInFlight],
+  );
 
-  const handleDoubleCoins = useCallback(async () => {
-    if (busy || coinsDoubled || !rewards) return;
-    setBusy(true);
-    setAdInFlight(true);
+  const handleDoubleCoins = useCallback(() => {
+    if (coinsDoubled || !rewards) return;
     const bonus = rewards.coinsEarned;
-    const result = await showRewarded('double_coins', () => {
-      setCoinsDoubled(true);
-      addCoins(bonus);
-      playSfx('coin');
+    return exclusive(async () => {
+      setAdInFlight(true);
+      let result: RewardOutcome;
+      try {
+        result = await showRewarded('double_coins', () => {
+          setCoinsDoubled(true);
+          addCoins(bonus);
+          playSfx('coin');
+        });
+      } catch {
+        result = REJECTED;
+      } finally {
+        setAdInFlight(false);
+      }
+      if (!result.earned && result.message) showToast(result.message, 'warning');
     });
-    setAdInFlight(false);
-    setBusy(false);
-    if (!result.earned && result.message) showToast(result.message, 'warning');
-  }, [addCoins, busy, coinsDoubled, rewards, setAdInFlight]);
+  }, [addCoins, coinsDoubled, exclusive, rewards, setAdInFlight]);
 
-  const handleNewGame = useCallback(async () => {
-    await maybeInterstitial();
-    startNewGame();
-  }, [maybeInterstitial, startNewGame]);
+  /**
+   * Both exits wait out the interstitial, and both lock every button while they
+   * do. The ad takes a few hundred ms to cover the sheet; a second tap in that
+   * window ran its own action at once (`adInFlight` makes `shouldShowInterstitial`
+   * false) and the first ran again when the ad closed — HOME then NEW GAME saved
+   * an unplayed run behind a CONTINUE on Home.
+   *
+   * The exit still runs if the interstitial fails, so a broken ad never strands
+   * the player here — but not if the sheet is no longer current by then: this
+   * game over has already been left, and the exit would act on whatever
+   * replaced it.
+   */
+  const leaveAfterInterstitial = useCallback(
+    (next: () => void) =>
+      exclusive(async () => {
+        await maybeInterstitial().catch(() => undefined);
+        if (isCurrent()) next();
+      }),
+    [exclusive, isCurrent, maybeInterstitial],
+  );
 
-  const handleHome = useCallback(async () => {
-    await maybeInterstitial();
-    go('home');
-  }, [go, maybeInterstitial]);
+  const handleNewGame = useCallback(
+    () => leaveAfterInterstitial(() => startNewGame()),
+    [leaveAfterInterstitial, startNewGame],
+  );
+
+  const handleHome = useCallback(
+    () => leaveAfterInterstitial(() => go('home')),
+    [go, leaveAfterInterstitial],
+  );
 
   const reviveAvailable = canRevive();
   const earned = rewards?.coinsEarned ?? 0;
@@ -197,7 +302,7 @@ export function GameOverSheet({ rescueOffersUsed }: Props) {
           />
         </View>
 
-        {rescueOffersUsed > 0 && !reviveAvailable ? (
+        {revivesUsed > 0 && !reviveAvailable ? (
           <Text style={[styles.footnote, { color: theme.colors.textMuted }]}>
             Revive already used this run
           </Text>
@@ -211,7 +316,9 @@ function Stat({ label, value, tint }: { label: string; value: string; tint?: str
   const theme = useTheme();
   return (
     <View style={styles.stat}>
-      <Text style={[styles.statValue, { color: tint ?? theme.colors.textPrimary }]}>{value}</Text>
+      <Text style={[styles.statValue, { color: tint ?? theme.colors.textPrimary }]}>
+        {value}
+      </Text>
       <Text style={[styles.statLabel, { color: theme.colors.textMuted }]}>{label}</Text>
     </View>
   );

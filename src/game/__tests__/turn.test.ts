@@ -1,6 +1,6 @@
 import { COMBO_CONFIG, PULSE_METER } from '../../constants/config';
 import { resolveTurn, type TurnInput } from '../engine/turn';
-import { makeBoard, makePiece } from './helpers';
+import { boardToAscii, makeBoard, makePiece } from './helpers';
 
 function baseInput(over: Partial<TurnInput>): TurnInput {
   return {
@@ -122,6 +122,31 @@ describe('resolveTurn power tiles', () => {
     );
     expect(result.pulseFull).toBe(true);
     expect(result.pulseMeter).toBe(0);
+  });
+});
+
+describe('resolveTurn placed board', () => {
+  // The store draws the landing frame from this, so it can never show a
+  // different placement from the one the engine scored.
+  it('returns the board before anything clears', () => {
+    const result = resolveTurn(
+      baseInput({ board: makeBoard(['###.', '#...', '....', '....']), col: 3 }),
+    );
+    expect(boardToAscii(result.placedBoard)).toEqual(['####', '#...', '....', '....']);
+    expect(boardToAscii(result.board)).toEqual(['....', '#...', '....', '....']);
+  });
+
+  it('keeps a power tile a Prism lands on, so it still fires in the clear', () => {
+    // Row 0 completes. The Prism covers the bomb at (0,3); the bomb must detonate.
+    const result = resolveTurn(
+      baseInput({
+        board: makeBoard(['##.B', '###.', '....', '....']),
+        piece: makePiece(['#R']),
+        col: 2,
+      }),
+    );
+    expect(result.triggers.map((t) => t.type)).toContain('bomb');
+    expect(result.placedBoard[0][3]?.power).toBe('bomb');
   });
 });
 

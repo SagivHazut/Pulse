@@ -58,6 +58,16 @@ export function setDraggingPiece(piece: Piece | null): void {
 }
 
 /**
+ * A pickup: the new piece, and no preview until it reaches a cell. Clearing the
+ * preview here, in the same write, means a drag that ended without cleaning up
+ * — its piece unmounted mid-drag when Refresh replaced the hand — can never
+ * leave its ghost behind for the next piece to inherit.
+ */
+export function startDrag(piece: Piece): void {
+  useDragStore.setState({ draggingPiece: piece, preview: null });
+}
+
+/**
  * Drop the drag layer only if `pieceId` still owns it. A fly-home animation that
  * lands late must not cancel a newer drag that has already taken over.
  */

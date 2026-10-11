@@ -58,7 +58,9 @@ function DropBlock({ color, delay }: { color: string; delay: number }) {
   const progress = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withDelay(delay, withSpring(1, { damping: 11, stiffness: 220 }));
+    // `mass` is pinned: Reanimated 4 defaults it to 4, which turned the drop into
+    // a slow wobble that was still going when the splash left.
+    progress.value = withDelay(delay, withSpring(1, { damping: 11, stiffness: 220, mass: 1 }));
   }, [delay, progress]);
 
   const style = useAnimatedStyle(() => ({

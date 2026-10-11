@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { POWER_UP_KINDS, POWER_UP_META } from '../../game/powerups/powerups';
@@ -23,7 +23,12 @@ type Props = {
  * moment you reach for a power-up you do not have is exactly when buying one is
  * useful. Owned slots still arm on tap.
  */
-export function PowerUpBar({ inventory, armed, onSelect, onOpenShop }: Props) {
+export const PowerUpBar = memo(function PowerUpBar({
+  inventory,
+  armed,
+  onSelect,
+  onOpenShop,
+}: Props) {
   const theme = useTheme();
 
   return (
@@ -99,7 +104,7 @@ export function PowerUpBar({ inventory, armed, onSelect, onOpenShop }: Props) {
       </PressableScale>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {

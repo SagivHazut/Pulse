@@ -35,7 +35,8 @@ export function dailyRewardAmount(day: number, rng: Rng = defaultRng): number {
 
 /**
  * Work out where the player sits in the seven-day cycle.
- * Same day → nothing to claim. Next day → streak continues. Any longer gap → reset.
+ * Same day (or one day back) → nothing to claim. Next day → streak continues.
+ * Any longer gap → reset.
  */
 export function evaluateDaily(
   lastClaimKey: string | null,
@@ -50,12 +51,19 @@ export function evaluateDaily(
 
   const gap = daysBetween(lastClaimKey, todayKey);
 
-  if (!Number.isFinite(gap) || gap < 0) {
-    // Clock moved backwards or the stored key is junk — offer day 1, don't punish.
+  if (!Number.isFinite(gap) || gap < -1) {
+    // Clock moved well backwards or the stored key is junk — offer day 1 so the
+    // player is not locked out until the calendar catches up.
     return { day: 1, claimable: true, amount: DAILY_REWARD.cycle[0], streak: 0 };
   }
 
-  if (gap === 0) {
+  /**
+   * One day back is a westward time-zone change or a date-line crossing: the
+   * claim made a few hours ago already counts for "today". Offering day 1 here
+   * wiped the streak of anyone who tapped it — the exact punishment the branch
+   * above exists to avoid — and paid out a second time on the same day.
+   */
+  if (gap === 0 || gap === -1) {
     const day = ((currentStreak - 1) % DAILY_REWARD.cycle.length) + 1;
     return {
       day: Math.max(1, day),

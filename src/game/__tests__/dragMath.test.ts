@@ -1,12 +1,17 @@
 import { toOccupancyGrid } from '../engine/board';
+import { findCompletedLines } from '../engine/lines';
 import { canPlacePiece } from '../engine/placement';
 import {
   canPlaceOnGrid,
   cellUnderPiece,
   cellUnderTap,
+  clearFullLines,
+  fingerInTray,
   shouldReleaseDragLayer,
   isOffBoard,
+  liftForPiece,
   pieceCenterForCell,
+  touchesBoard,
   type DragCell,
   type GridGeometry,
 } from '../dragMath';
@@ -86,6 +91,44 @@ describe('isOffBoard', () => {
   it('rejects targets far from the board', () => {
     expect(isOffBoard(-6, 3, 8, 8)).toBe(true);
     expect(isOffBoard(3, 20, 8, 8)).toBe(true);
+  });
+});
+
+describe('touchesBoard', () => {
+  const dot: DragCell[] = [{ r: 0, c: 0, wild: 0 }];
+  const tallBar: DragCell[] = [0, 1, 2].map((r) => ({ r, c: 0, wild: 0 }));
+
+  it('is false for a piece released back over the tray, below the grid', () => {
+    // The tray sits under the board, so a piece put back has its anchor on row
+    // 8 or 9 — still inside isOffBoard's margin, but with no tile on the grid.
+    expect(isOffBoard(8, 3, 8, 8)).toBe(false);
+    expect(touchesBoard(dot, 8, 3, 8, 8)).toBe(false);
+    expect(touchesBoard(dot, 9, 3, 8, 8)).toBe(false);
+  });
+
+  it('is true when any tile overlaps the grid, even with the anchor off it', () => {
+    expect(touchesBoard(tallBar, -2, 0, 8, 8)).toBe(true);
+    expect(touchesBoard(tallBar, -3, 0, 8, 8)).toBe(false);
+    expect(touchesBoard(dot, 7, 7, 8, 8)).toBe(true);
+    expect(touchesBoard(dot, 0, 8, 8, 8)).toBe(false);
+  });
+});
+
+describe('liftForPiece', () => {
+  it('keeps the bottom edge of every piece height clear of the finger', () => {
+    for (let h = 1; h <= 5; h += 1) {
+      const { height } = sized(1, h);
+      const lift = liftForPiece(height, CELL);
+      // Piece centre sits `lift` above the finger, so its bottom edge is at
+      // lift - height / 2 above it.
+      expect(lift - height / 2).toBeGreaterThanOrEqual(34);
+    }
+  });
+
+  it('lifts a single block about as far as the old fixed lift did', () => {
+    const { height } = sized(1, 1);
+    expect(liftForPiece(height, CELL)).toBeGreaterThan(50);
+    expect(liftForPiece(height, CELL)).toBeLessThan(60);
   });
 });
 
@@ -233,6 +276,107 @@ describe('shouldReleaseDragLayer', () => {
           expect(shouldReleaseDragLayer(finished, session, dragId)).toBe(
             finished && session === dragId,
           );
+        }
+      }
+    }
+  });
+});
+
+describe('fingerInTray', () => {
+  const SLOT = 106;
+  // Measured layout, 393pt wide Pulse: slot centre ~150pt below the grid's
+  // bottom edge, 43.7pt stride, 40.7pt cells.
+  const grid: GridGeometry = { originX: 0, originY: 0, stride: 43.7 };
+  const slotCenterY = 8 * 43.7 - 3 + 150;
+
+  it('treats a finger anywhere in the slot as over the tray', () => {
+    expect(fingerInTray(0, SLOT)).toBe(true);
+    expect(fingerInTray(-SLOT / 2, SLOT)).toBe(true);
+    expect(fingerInTray(SLOT / 2, SLOT)).toBe(true);
+    expect(fingerInTray(-SLOT / 2 - 1, SLOT)).toBe(false);
+  });
+
+  it('is what keeps tall pieces released over their slot from scoring as drops', () => {
+    // 3-tall pieces reach the board on some layouts; 4 and 5 on every one measured.
+    for (let h = 4; h <= 5; h += 1) {
+      const piece = { width: 40.7, height: h * 40.7 + (h - 1) * 3 };
+      const centerY = slotCenterY - liftForPiece(piece.height, 40.7);
+      const { row } = cellUnderPiece(20, centerY, piece, grid);
+      // With the finger at the slot centre, the top rows hang over the board...
+      expect(row).toBeLessThan(8);
+      // ...so only the finger's position can say this is a put-back.
+      expect(fingerInTray(0, SLOT)).toBe(true);
+    }
+  });
+
+  it('still lets a 5-bar reach the lowest anchor row with the finger above the tray', () => {
+    const piece = { width: 40.7, height: 5 * 40.7 + 4 * 3 };
+    const target = pieceCenterForCell(3, 0, piece, grid);
+    const fingerDy = target.y + liftForPiece(piece.height, 40.7) - slotCenterY;
+    expect(fingerInTray(fingerDy, SLOT)).toBe(false);
+  });
+});
+
+describe('clearFullLines', () => {
+  const lines = (rows: string[]) => {
+    const board = makeBoard(rows);
+    const grid = toOccupancyGrid(board);
+    clearFullLines(grid, 8, 8);
+    return grid;
+  };
+
+  it('clears a full row and a full column crossing it, found before either is cleared', () => {
+    const grid = lines([
+      '...#....',
+      '...#....',
+      '...#....',
+      '########',
+      '...#....',
+      '...#....',
+      '...#....',
+      '...#....',
+    ]);
+    expect(grid.every((v) => v === 0)).toBe(true);
+  });
+
+  it('leaves a grid with no full line untouched', () => {
+    const board = makeBoard([
+      '#######.',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '........',
+      '.......#',
+    ]);
+    const grid = toOccupancyGrid(board);
+    clearFullLines(grid, 8, 8);
+    expect(grid).toEqual(toOccupancyGrid(board));
+  });
+
+  it('agrees with the engine on which cells a placement clears', () => {
+    // Pseudo-random boards, deterministic: every cell the mirror empties is in a
+    // line the engine completes, and every cell in such a line is emptied.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let trial = 0; trial < 300; trial += 1) {
+      const density = 0.6 + next() * 0.4;
+      const rows = Array.from({ length: 8 }, () =>
+        Array.from({ length: 8 }, () => (next() < density ? '#' : '.')).join(''),
+      );
+      const board = makeBoard(rows);
+      const before = toOccupancyGrid(board);
+      const grid = before.slice();
+      clearFullLines(grid, 8, 8);
+      const done = findCompletedLines(board);
+      for (let r = 0; r < 8; r += 1) {
+        for (let c = 0; c < 8; c += 1) {
+          const inLine = done.rows.includes(r) || done.cols.includes(c);
+          expect(grid[r * 8 + c]).toBe(inLine ? 0 : before[r * 8 + c]);
         }
       }
     }

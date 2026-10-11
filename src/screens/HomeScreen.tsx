@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AnimatedBackdrop } from '../components/animations/AnimatedBackdrop';
@@ -7,8 +7,10 @@ import { Button } from '../components/ui/Button';
 import { FadeInView } from '../components/ui/FadeInView';
 import { PressableScale } from '../components/ui/PressableScale';
 import { useTheme } from '../hooks/useTheme';
+import { dayKey } from '../game/dailyReward';
 import { MODE_ORDER, MODES } from '../game/modes';
 import { levelProgress } from '../game/progression';
+import { resumeConsent } from '../services/ads';
 import { startMusic } from '../services/audio';
 import { loadSession, sessionModes } from '../services/storage/session';
 import { useGameStore } from '../stores/useGameStore';
@@ -57,6 +59,46 @@ export function HomeScreen() {
     startMusic();
   }, []);
 
+  /**
+   * Home stays mounted while the app is in the background, and `dailyState()` is
+   * only evaluated at render — so coming back on a new day kept yesterday's
+   * "claimed" view and hid the Daily badge, the only prompt for the reward. The
+   * day is tracked as state and refreshed on resume; an unchanged key is a no-op,
+   * so this re-renders only when the date actually moved.
+   */
+  const [, setToday] = useState(() => dayKey(new Date()));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setToday(dayKey(new Date()));
+    });
+    return () => sub.remove();
+  }, []);
+
+  /**
+   * Ad consent left open at launch is finished here: UMP not reached (an
+   * offline launch), or its form owed because a sheet was up when it tried to
+   * show. Home with no sheet open is the one place the form can always
+   * present — every ad offer sits in a sheet, and on iOS it cannot present over
+   * one. Asked on arriving Home, on closing the Daily sheet, and on returning
+   * to the foreground; each is a no-op once consent is settled.
+   *
+   * The ref, not `dailyOpen`, because the form comes a network round trip
+   * later: a sheet opened, or PLAY tapped, in the meantime skips the form
+   * rather than failing it (or covering the board), and Home asks again later.
+   */
+  const dailyOpenRef = useRef(dailyOpen);
+  useEffect(() => {
+    dailyOpenRef.current = dailyOpen;
+    if (dailyOpen) return;
+    const mayPresentForm = () =>
+      !dailyOpenRef.current && useRouterStore.getState().route === 'home';
+    void resumeConsent(mayPresentForm);
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void resumeConsent(mayPresentForm);
+    });
+    return () => sub.remove();
+  }, [dailyOpen]);
+
   const daily = dailyState();
   const progress = levelProgress(xp);
 
@@ -64,6 +106,25 @@ export function HomeScreen() {
     startNewGame(selectedMode);
     go('game');
   }, [go, startNewGame, selectedMode]);
+
+  /**
+   * NEW over a saved run asks first. Starting a game overwrites the mode's save
+   * slot at once, and an abandoned run is never banked — its score, coins and XP,
+   * a new best included, would be gone after one tap just below CONTINUE. Only
+   * this button asks: PLAY has no run to lose, and the resume fallback below runs
+   * only once the slot is already gone.
+   */
+  const handleNewOverSaved = useCallback(() => {
+    Alert.alert(
+      'Start a new game?',
+      `Your ${MODES[selectedMode].name} run in progress will be lost.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'New game', style: 'destructive', onPress: handlePlay },
+      ],
+      { cancelable: true },
+    );
+  }, [handlePlay, selectedMode]);
 
   const handleResume = useCallback(() => {
     const session = loadSession(selectedMode);
@@ -181,7 +242,7 @@ export function HomeScreen() {
                 label={`NEW ${MODES[selectedMode].name.toUpperCase()} GAME`}
                 variant="secondary"
                 fullWidth
-                onPress={handlePlay}
+                onPress={handleNewOverSaved}
               />
             </>
           ) : (

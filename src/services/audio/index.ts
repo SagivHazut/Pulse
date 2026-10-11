@@ -21,6 +21,15 @@ import {
 type Pool = { players: AudioPlayer[]; next: number };
 
 const sfxPools = new Map<SfxName, Pool>();
+/**
+ * What each SFX player was last set to, so a play only crosses into native code
+ * for a value that actually changed. Every setter is a synchronous native call,
+ * and on Android the `playbackRate` getter this used to read is a blocking hop
+ * to the UI thread — the same thread that is busiest in the frames after a
+ * multi-line clear, which is exactly when a combo fires four or five sounds.
+ */
+const lastVolume = new WeakMap<AudioPlayer, number>();
+const lastRate = new WeakMap<AudioPlayer, number>();
 let musicBase: AudioPlayer | null = null;
 let musicTension: AudioPlayer | null = null;
 
@@ -62,11 +71,25 @@ export async function initAudio(options: {
     const size = SFX_POOL_SIZE[name] ?? 1;
     const players: AudioPlayer[] = [];
     for (let i = 0; i < size; i += 1) {
-      const player = safe(() => createAudioPlayer(SFX_SOURCES[name]));
+      // iOS: without this, whenever nothing else is playing (music off), every
+      // sound that finishes deactivates the audio session ~100ms later, and the
+      // next `play()` has to re-activate it from cold — a blocking call to the
+      // audio server on the JS thread. `play()` still asks for an active session
+      // each time, but on one that already is, that is the cheap path. Music
+      // players still release the session when they pause.
+      const player = safe(() =>
+        createAudioPlayer(SFX_SOURCES[name], { keepAudioSessionActive: true }),
+      );
       if (player) {
         safe(() => {
           player.volume = SFX_GAINS[name];
+          // expo-audio preserves pitch by default (iOS .timeDomain, Android
+          // PlaybackParameters(rate, 1)), which turned the combo ladder into a
+          // time-stretch of the same note. Varispeed makes the rate a pitch.
+          player.shouldCorrectPitch = false;
         });
+        lastVolume.set(player, SFX_GAINS[name]);
+        lastRate.set(player, 1);
         players.push(player);
       }
     }
@@ -102,7 +125,8 @@ export function setMusicEnabled(value: boolean): void {
 
 /**
  * Play a sound effect.
- * `pitch` shifts playback rate — the combo ladder uses it to climb.
+ * `pitch` shifts playback rate, and with pitch correction off that is a real
+ * pitch shift — the combo ladder uses it to climb.
  */
 export function playSfx(name: SfxName, opts: { pitch?: number; volume?: number } = {}): void {
   if (!soundEnabled) return;
@@ -112,12 +136,17 @@ export function playSfx(name: SfxName, opts: { pitch?: number; volume?: number }
   const player = pool.players[pool.next];
   pool.next = (pool.next + 1) % pool.players.length;
 
+  const volume = (opts.volume ?? 1) * SFX_GAINS[name];
+  const rate = opts.pitch ? Math.max(0.5, Math.min(2, opts.pitch)) : 1;
+
   safe(() => {
-    player.volume = (opts.volume ?? 1) * SFX_GAINS[name];
-    if (opts.pitch && opts.pitch !== 1) {
-      player.setPlaybackRate(Math.max(0.5, Math.min(2, opts.pitch)));
-    } else if (player.playbackRate !== 1) {
-      player.setPlaybackRate(1);
+    if (lastVolume.get(player) !== volume) {
+      player.volume = volume;
+      lastVolume.set(player, volume);
+    }
+    if (lastRate.get(player) !== rate) {
+      player.setPlaybackRate(rate);
+      lastRate.set(player, rate);
     }
     void player.seekTo(0).catch(() => undefined);
     player.play();

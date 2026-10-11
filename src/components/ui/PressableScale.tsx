@@ -51,9 +51,11 @@ export function PressableScale({
   const handlePressIn = useCallback<NonNullable<PressableProps['onPressIn']>>(
     (event) => {
       if (!disabled) {
+        // `mass` is pinned on both springs: Reanimated 4 defaults it to 4, which
+        // left every press bouncing for most of a second.
         scale.value = isReducedMotion()
           ? withTiming(scaleTo, { duration: 60 })
-          : withSpring(scaleTo, { damping: 18, stiffness: 420 });
+          : withSpring(scaleTo, { damping: 18, stiffness: 420, mass: 1 });
         if (haptic === 'light') haptics.light();
         else if (haptic === 'medium') haptics.medium();
         else if (haptic === 'selection') haptics.selection();
@@ -67,7 +69,7 @@ export function PressableScale({
     (event) => {
       scale.value = isReducedMotion()
         ? withTiming(1, { duration: 60 })
-        : withSpring(1, { damping: 14, stiffness: 380 });
+        : withSpring(1, { damping: 14, stiffness: 380, mass: 1 });
       onPressOut?.(event);
     },
     [onPressOut, scale],

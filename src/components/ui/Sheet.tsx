@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { isReducedMotion } from '../../stores/useSettingsStore';
 import { ELEVATION, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACING } from '../../theme/tokens';
+import { ToastHost } from './Toast';
 
 type Props = {
   visible: boolean;
@@ -88,6 +89,14 @@ export function Sheet({ visible, onClose, title, dismissable = true, children }:
           {children}
         </Animated.View>
       </View>
+
+      {/*
+        The modal is its own native window, so the app-level toast draws under
+        this backdrop — and the sheets report their failures (an ad that could
+        not load) only through toasts. Last, so it sits over the sheet too. It
+        skips the iOS announcement, which the app-level host already makes.
+      */}
+      {visible ? <ToastHost announce={false} /> : null}
     </Modal>
   );
 }

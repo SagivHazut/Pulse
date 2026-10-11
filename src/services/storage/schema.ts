@@ -1,4 +1,4 @@
-import { SAVE_VERSION } from '../../constants/config';
+import { POWER_BLOCK_CONFIG, SAVE_VERSION } from '../../constants/config';
 import { isGameMode } from '../../game/modes';
 import type { BankedRun } from '../../game/runBanking';
 import type {
@@ -259,6 +259,13 @@ export function parseSession(
     powerUps: parseInventory(raw.powerUps),
     round: Math.max(0, Math.floor(num(raw.round, 0, 0))),
     banked,
+    // Absent in older saves, which resume exactly as they did before these were
+    // stored: no flags earned, cooldown already served.
+    hadPerfectClear: raw.hadPerfectClear === true,
+    usedPowerBlock: raw.usedPowerBlock === true,
+    handsSincePower: Math.floor(
+      num(raw.handsSincePower, POWER_BLOCK_CONFIG.cooldownHands, 0),
+    ),
     savedAt: num(raw.savedAt, 0, 0),
   };
 }

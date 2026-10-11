@@ -1,4 +1,4 @@
-import { SAVE_VERSION } from '../../constants/config';
+import { POWER_BLOCK_CONFIG, SAVE_VERSION } from '../../constants/config';
 import {
   DEFAULT_PLAYER_DATA,
   parsePlayerData,
@@ -147,6 +147,47 @@ describe('parseSession', () => {
       });
       expect(parsed).not.toBeNull();
       expect(parsed?.banked).toEqual({ score: 0, lines: 0, bestCombo: 0, counted: false });
+    });
+  });
+
+  /**
+   * `endRun` turns these flags into the Spotless and Charged achievements. They
+   * used not to be saved, so CONTINUE — or a relaunch after the OS killed the
+   * app — forgot a perfect clear or power trigger the run had already earned,
+   * and reset the power-tile cooldown.
+   */
+  describe('the run flags', () => {
+    it('round-trip so a resumed run keeps what it earned', () => {
+      const parsed = roundTrip({
+        ...validSession,
+        hadPerfectClear: true,
+        usedPowerBlock: true,
+        handsSincePower: 1,
+      });
+      expect(parsed?.hadPerfectClear).toBe(true);
+      expect(parsed?.usedPowerBlock).toBe(true);
+      expect(parsed?.handsSincePower).toBe(1);
+    });
+
+    it('default for saves written before the fields existed', () => {
+      const parsed = roundTrip(validSession);
+      expect(parsed).not.toBeNull();
+      expect(parsed?.hadPerfectClear).toBe(false);
+      expect(parsed?.usedPowerBlock).toBe(false);
+      expect(parsed?.handsSincePower).toBe(POWER_BLOCK_CONFIG.cooldownHands);
+    });
+
+    it('repair junk instead of dropping the save', () => {
+      const parsed = roundTrip({
+        ...validSession,
+        hadPerfectClear: 'yes',
+        usedPowerBlock: 1,
+        handsSincePower: -4,
+      });
+      expect(parsed).not.toBeNull();
+      expect(parsed?.hadPerfectClear).toBe(false);
+      expect(parsed?.usedPowerBlock).toBe(false);
+      expect(parsed?.handsSincePower).toBe(POWER_BLOCK_CONFIG.cooldownHands);
     });
   });
 

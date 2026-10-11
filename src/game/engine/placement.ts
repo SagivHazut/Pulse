@@ -29,6 +29,8 @@ export type PlacementResult = {
 /**
  * Returns a new board with the piece written in. Caller must have validated with
  * {@link canPlacePiece} first; this throws rather than corrupting the board.
+ *
+ * `tilesPlaced` and `cells` count only the tiles actually written.
  */
 export function placePiece(board: Board, piece: Piece, row: number, col: number): PlacementResult {
   if (!canPlacePiece(board, piece, row, col)) {
@@ -39,10 +41,15 @@ export function placePiece(board: Board, piece: Piece, row: number, col: number)
   for (const cell of piece.cells) {
     const r = row + cell.r;
     const c = col + cell.c;
+    // A Prism may cover a filled cell — that is its whole point — but never a
+    // power tile. Writing over one turned a Bomb, Bolt, Freeze or Pulse into a
+    // Prism and deleted its effect unfired. The power tile stays; the Prism is
+    // spent filling a cell that was already full.
+    if (next[r][c]?.power) continue;
     next[r][c] = { colorId: piece.colorId, power: cell.power };
     cells.push({ row: r, col: c });
   }
-  return { board: next, tilesPlaced: piece.cells.length, cells };
+  return { board: next, tilesPlaced: cells.length, cells };
 }
 
 /** Every origin where the piece fits. */

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { memo, useEffect } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import Animated, {
   Easing,
@@ -25,7 +25,7 @@ type Props = {
 };
 
 /** The turn's points, flying from the board to the score counter. */
-export function ScoreFly({
+export const ScoreFly = memo(function ScoreFly({
   nonce,
   points,
   x,
@@ -77,7 +77,7 @@ export function ScoreFly({
       </Text>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, top: 0 },

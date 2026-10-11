@@ -1,9 +1,11 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { memo, useCallback, useEffect, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import {
+import Animated, {
   Easing,
   runOnJS,
+  runOnUI,
+  useAnimatedStyle,
   useSharedValue,
   withSequence,
   withSpring,
@@ -14,8 +16,13 @@ import {
 import {
   canPlaceOnGrid,
   cellUnderPiece,
+  clearFullLines,
+  fingerInTray,
   isOffBoard,
+  liftForPiece,
+  pieceCenterForCell,
   shouldReleaseDragLayer,
+  touchesBoard,
 } from '../../game/dragMath';
 import { useTheme } from '../../hooks/useTheme';
 import { playSfx } from '../../services/audio';
@@ -24,8 +31,9 @@ import { ELEVATION } from '../../theme/tokens';
 import type { Piece } from '../../types';
 import {
   releaseDraggingPiece,
+  resetDrag,
   setDragPreview,
-  setDraggingPiece,
+  startDrag,
   useDragStore,
 } from '../../stores/useDragStore';
 import { useDragContext } from './DragContext';
@@ -47,15 +55,25 @@ type Props = {
  *
  * Performance shape:
  *  - The airborne piece follows the finger through shared values only. No React
- *    state is touched while dragging, so the gesture never waits on a render.
+ *    state is touched while dragging, so the gesture never waits on a render —
+ *    and that includes picking it up: which piece the drag layer shows, and
+ *    which tray copy hides, are shared values too (see `DragMotion.pieceId`).
  *  - Validity is evaluated in a worklet against a flat 0/1 mirror of the board.
  *  - The JS thread only hears about the drag when the snapped target cell
  *    changes, which drives the ghost and the completing-line highlight.
  */
 /** How long a rejected piece takes to fly back to its tray slot. */
 const FLY_HOME_MS = 260;
+/** How long a placed piece takes to settle onto the cells it fills. */
+const SETTLE_MS = 70;
 
-export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }: Props) {
+export const DraggablePiece = memo(function DraggablePiece({
+  piece,
+  slotIndex,
+  slotCenters,
+  slotSize,
+  dead,
+}: Props) {
   const theme = useTheme();
   const {
     metrics,
@@ -81,11 +99,41 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
    * See `shouldReleaseDragLayer`.
    */
   const dragId = useSharedValue(0);
+  /**
+   * 1 while this piece's pan holds the drag (`motion.owner`). A touch that
+   * arrives while another finger is dragging is refused at `onBegin`, and every
+   * later callback of that refused pan is a no-op.
+   */
+  const owns = useSharedValue(0);
 
   // Last reported target, so we only cross the bridge when it actually changes.
   const lastRow = useSharedValue(-999);
   const lastCol = useSharedValue(-999);
   const lastValid = useSharedValue(-1);
+
+  /**
+   * Where inside the slot the finger came down, relative to the slot centre.
+   *
+   * The touch target is the whole slot — about a third of the screen wide —
+   * around a piece drawn at half size, and the piece used to be positioned from
+   * the slot centre regardless. A grab near the edge of the slot left the piece
+   * up to half a slot away from the finger for the whole drag, and dropped it a
+   * column off from where the player was pointing. Fine on the next, more
+   * central, grab — which is what made it look random.
+   */
+  const grabX = useSharedValue(0);
+  const grabY = useSharedValue(0);
+  /**
+   * The finger travel RNGH drops. Translation is zeroed where the pan
+   * activates — the first move — not at touch-down, so whatever the finger
+   * covered in between stayed between finger and piece for the rest of the
+   * drag: a few points normally, a whole cell when the UI thread hitched as the
+   * drag began (the frames after a big clear).
+   */
+  const downX = useSharedValue(0);
+  const downY = useSharedValue(0);
+  const slipX = useSharedValue(0);
+  const slipY = useSharedValue(0);
 
   const { cellSize, gap, cellStride: stride } = metrics;
   // A plain number, so the gesture worklets below capture the value rather
@@ -93,6 +141,7 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
   const trayScale = metrics.trayScale;
   const fullWidth = pieceWidth(piece, cellSize, gap);
   const fullHeight = pieceHeight(piece, cellSize, gap);
+  const id = piece.id;
 
   /** Plain data captured by the worklet — no class instances, no React closures. */
   const shape = useMemo(
@@ -101,14 +150,14 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
   );
 
   /** Lift the piece above the finger so the hand never covers it. */
-  const liftAmount = Math.max(cellSize * 1.35, 56);
-  // A boolean selector, so picking up one piece re-renders that piece only.
-  const isAirborne = useDragStore((s) => s.draggingPiece?.id === piece.id);
+  const liftAmount = liftForPiece(fullHeight, cellSize);
 
   const beginDrag = useCallback(() => {
     playSfx('pickup');
     haptics.light();
-    setDraggingPiece(piece);
+    // Drives the board's ghost and line highlight only; the airborne piece
+    // itself is already up, on the UI thread.
+    startDrag(piece);
   }, [piece]);
 
   /**
@@ -117,20 +166,74 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
    * drag that has already taken over.
    */
   const endDrag = useCallback(() => {
-    releaseDraggingPiece(piece.id);
+    releaseDraggingPiece(id);
     setDragPreview(null);
-  }, [piece.id]);
+  }, [id]);
 
-  const commit = useCallback(
-    (row: number, col: number) => onDrop(piece.id, row, col),
-    [onDrop, piece.id],
+  /**
+   * A placement, as one JS task, so the ghost clearing and the board drawing the
+   * piece land in the same commit. These used to be two `runOnJS` calls — two
+   * tasks, two commits — with the piece back in its tray slot in between.
+   *
+   * The store can still refuse the move (the run ended mid-drag). Then the piece
+   * goes back to the tray rather than hovering where it was dropped.
+   */
+  const commitDrop = useCallback(
+    (row: number, col: number) => {
+      endDrag();
+      if (onDrop(id, row, col)) return;
+      runOnUI(() => {
+        'worklet';
+        motion.landed.value = motion.landed.value.filter((entry) => entry.id !== id);
+        if (motion.pieceId.value !== id) return;
+        motion.active.value = 0;
+        motion.pieceId.value = '';
+      })();
+    },
+    [endDrag, id, motion, onDrop],
+  );
+
+  /**
+   * A piece can unmount in the middle of its own drag — Refresh tapped with a
+   * second finger replaces the hand — and RNGH sends no `onFinalize` for a
+   * detached view. Without this the drag lock stays held and no piece can be
+   * picked up again for the rest of the run.
+   */
+  useEffect(
+    () => () => {
+      runOnUI(() => {
+        'worklet';
+        if (owns.value === 1) {
+          owns.value = 0;
+          if (motion.owner.value === dragId.value) motion.owner.value = 0;
+        }
+        // The usual way out: the commit that placed this piece removed it from
+        // the hand, and its layer copy goes in the same commit.
+        if (motion.landed.value.some((entry) => entry.id === id)) {
+          motion.landed.value = motion.landed.value.filter((entry) => entry.id !== id);
+        }
+        if (motion.pieceId.value === id) {
+          motion.active.value = 0;
+          motion.pieceId.value = '';
+        }
+      })();
+      // Only if the store's drag is still this piece's. A placed piece unmounts
+      // when its commit lands, often while the next piece is already over the
+      // board — clearing unconditionally would wipe that drag's ghost.
+      if (useDragStore.getState().draggingPiece?.id === id) resetDrag();
+    },
+    [dragId, id, motion, owns],
   );
 
   const pan = useMemo(() => {
     const pieceSize = { width: fullWidth, height: fullHeight };
+    const half = slotSize / 2;
 
-    /** Move the drag layer and return the grid cell the piece is hovering. */
-    const track = (tx: number, ty: number) => {
+    /**
+     * Move the drag layer and return the grid cell the piece is hovering.
+     * `dx`/`dy` are the finger's offset from the slot centre.
+     */
+    const track = (dx: number, dy: number) => {
       'worklet';
       const slot = slotCenters.value[slotIndex];
       if (!slot || (slot.x === 0 && slot.y === 0)) {
@@ -138,8 +241,8 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
         // plausible-looking wrong one.
         return { row: -999, col: -999 };
       }
-      const centerX = slot.x + tx;
-      const centerY = slot.y + ty - liftAmount;
+      const centerX = slot.x + dx;
+      const centerY = slot.y + dy - liftAmount;
       motion.centerX.value = centerX - rootOrigin.value.x;
       motion.centerY.value = centerY - rootOrigin.value.y;
 
@@ -163,27 +266,72 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
     return Gesture.Pan()
       .enabled(enabled)
       .minDistance(0)
-      .onBegin(() => {
+      .onBegin((event) => {
         'worklet';
+        // One drag at a time: a second finger, a thumb or a palm on another
+        // slot is ignored outright rather than taking over the drag. Nor can a
+        // piece already dropped be picked up again from its (now empty) slot
+        // while the store is still placing it.
+        if (motion.owner.value !== 0 || motion.landed.value.some((entry) => entry.id === id)) {
+          owns.value = 0;
+          return;
+        }
+        owns.value = 1;
+
         lastRow.value = -999;
         lastCol.value = -999;
         lastValid.value = -1;
 
         motion.session.value += 1;
         dragId.value = motion.session.value;
+        motion.owner.value = dragId.value;
+
+        // `x`/`y` are relative to this slot-sized view, which is centred on the
+        // slot centre, so this needs no cross-platform window coordinates.
+        grabX.value = event.x - half;
+        grabY.value = event.y - half;
+        downX.value = event.absoluteX;
+        downY.value = event.absoluteY;
+        slipX.value = 0;
+        slipY.value = 0;
+
+        motion.pieceId.value = id;
         motion.active.value = 1;
         motion.wobble.value = 0;
         motion.scale.value = trayScale;
-        track(0, 0);
-        motion.scale.value = withSpring(1, { damping: 16, stiffness: 320 });
+        track(grabX.value, grabY.value);
+        // `mass` is pinned: Reanimated 4 defaults it to 4, which turned this
+        // pickup into a 1.2x swell and a second and a half of wobble.
+        motion.scale.value = withSpring(1, { damping: 16, stiffness: 320, mass: 1 });
         runOnJS(beginDrag)();
+      })
+      .onStart((event) => {
+        'worklet';
+        if (owns.value === 0 || event.numberOfPointers !== 1) return;
+        // Translation counts from wherever RNGH last zeroed it, so this is the
+        // finger travel from touch-down to that point, whenever it was.
+        slipX.value = event.absoluteX - event.translationX - downX.value;
+        slipY.value = event.absoluteY - event.translationY - downY.value;
       })
       .onUpdate((event) => {
         'worklet';
-        const { row, col } = track(event.translationX, event.translationY);
+        if (owns.value === 0) return;
+        // Translation, not absolute position, carries the rest of the drag: it
+        // stays continuous when a second finger lands; a centroid does not.
+        const dx = grabX.value + slipX.value + event.translationX;
+        const dy = grabY.value + slipY.value + event.translationY;
+        const { row, col } = track(dx, dy);
 
-        // Ignore targets nowhere near the board.
-        if (isOffBoard(row, col, rows, columns)) {
+        const near =
+          !isOffBoard(row, col, rows, columns) && touchesBoard(shape, row, col, rows, columns);
+        const valid =
+          near && canPlaceOnGrid(occupancy.value, rows, columns, shape, row, col) ? 1 : 0;
+
+        // Ignore targets nowhere near the board, and ones with no tile on it.
+        // And with the finger back over the tray, a target that would be
+        // rejected is a put-back or a tap: a tall piece's top rows hang over the
+        // board from there, and releasing it was scored as a failed drop.
+        if (!near || (valid === 0 && fingerInTray(dy, slotSize))) {
           if (lastValid.value !== -1) {
             lastValid.value = -1;
             lastRow.value = -999;
@@ -193,7 +341,6 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
           return;
         }
 
-        const valid = canPlaceOnGrid(occupancy.value, rows, columns, shape, row, col) ? 1 : 0;
         if (row !== lastRow.value || col !== lastCol.value || valid !== lastValid.value) {
           lastRow.value = row;
           lastCol.value = col;
@@ -210,16 +357,52 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
        */
       .onFinalize((_event, success) => {
         'worklet';
+        if (owns.value === 0) return;
+        owns.value = 0;
+        // Released at finger-up, not when the flight home lands, so the next
+        // piece can be grabbed while this one is still on its way back.
+        motion.owner.value = 0;
+
         const placed = success && lastValid.value === 1;
         const wasOverBoard = success && lastRow.value !== -999;
         const row = lastRow.value;
         const col = lastCol.value;
 
         if (placed) {
-          // The board takes over rendering this piece immediately.
-          motion.active.value = 0;
-          runOnJS(endDrag)();
-          runOnJS(commit)(row, col);
+          /**
+           * Settle exactly onto the cells it is about to fill, and keep drawing
+           * it there until the board does. The layer copy and the tray copy both
+           * go in the commit that removes the piece from the hand. Hiding it here
+           * instead left the piece nowhere on screen until JS caught up — a frame
+           * normally, the whole backlog after a big clear.
+           */
+          const target = pieceCenterForCell(row, col, pieceSize, {
+            originX: boardOrigin.value.x,
+            originY: boardOrigin.value.y,
+            stride,
+          });
+          const x = target.x - rootOrigin.value.x;
+          const y = target.y - rootOrigin.value.y;
+          const settle = { duration: SETTLE_MS, easing: Easing.out(Easing.quad) };
+          motion.centerX.value = withTiming(x, settle);
+          motion.centerY.value = withTiming(y, settle);
+          motion.scale.value = withTiming(1, settle);
+          // Where it stays drawn if the next piece is picked up before the
+          // store has drawn this one.
+          motion.landed.value = [...motion.landed.value, { id, x, y }];
+
+          // The next pickup can come before the store publishes this move, so
+          // validate it against the board this move leaves: its cells taken,
+          // and any lines it completes already gone, as `placePieceAt` will
+          // have them when that next drop arrives.
+          const grid = occupancy.value.slice();
+          for (let i = 0; i < shape.length; i += 1) {
+            grid[(row + shape[i].r) * columns + col + shape[i].c] = 1;
+          }
+          clearFullLines(grid, rows, columns);
+          occupancy.value = grid;
+
+          runOnJS(commitDrop)(row, col);
           return;
         }
 
@@ -267,7 +450,10 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
           if (!shouldReleaseDragLayer(finished === true, motion.session.value, dragId.value)) {
             return;
           }
+          // Both in the same UI frame: the layer copy hides as the tray copy
+          // shows, with no React render in between to blink through.
           motion.active.value = 0;
+          motion.pieceId.value = '';
           runOnJS(endDrag)();
         });
       });
@@ -275,12 +461,17 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
     beginDrag,
     boardOrigin,
     columns,
-    commit,
+    commitDrop,
+    downX,
+    downY,
     dragId,
     enabled,
     endDrag,
     fullHeight,
     fullWidth,
+    grabX,
+    grabY,
+    id,
     lastCol,
     lastRow,
     lastValid,
@@ -288,14 +479,29 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
     motion,
     occupancy,
     onInvalidDrop,
+    owns,
     rootOrigin,
     rows,
     shape,
+    slipX,
+    slipY,
     slotCenters,
     slotIndex,
+    slotSize,
     stride,
     trayScale,
   ]);
+
+  // Hidden — not unmounted — while the drag layer draws this piece. Decided on
+  // the UI thread, in the same frame the layer copy appears or goes.
+  const trayStyle = useAnimatedStyle(() => ({
+    opacity:
+      motion.pieceId.value === id || motion.landed.value.some((entry) => entry.id === id)
+        ? 0
+        : dead
+          ? 0.32
+          : 1,
+  }));
 
   return (
     <GestureDetector gesture={pan}>
@@ -314,19 +520,10 @@ export function DraggablePiece({ piece, slotIndex, slotCenters, slotSize, dead }
         }`}
         accessibilityHint="Drag onto the board to place"
       >
-        <View
-          style={[
-            {
-              transform: [{ scale: trayScale }],
-              // Hidden — not unmounted — while the drag layer owns this piece.
-              opacity: isAirborne ? 0 : dead ? 0.32 : 1,
-            },
-            ELEVATION.tile,
-          ]}
-        >
+        <Animated.View style={[{ transform: [{ scale: trayScale }] }, ELEVATION.tile, trayStyle]}>
           <PieceShape piece={piece} cellSize={cellSize} gap={gap} blocks={theme.blocks} />
-        </View>
+        </Animated.View>
       </View>
     </GestureDetector>
   );
-}
+});

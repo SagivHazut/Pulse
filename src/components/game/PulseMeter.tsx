@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { memo, useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -18,14 +18,21 @@ type Props = {
 };
 
 /** The Pulse meter: fills with clears, pays out a free power-up when full. */
-export function PulseMeter({ value, combo, freezeCharges, reducedMotion }: Props) {
+export const PulseMeter = memo(function PulseMeter({
+  value,
+  combo,
+  freezeCharges,
+  reducedMotion,
+}: Props) {
   const theme = useTheme();
   const fill = useSharedValue(value);
 
   useEffect(() => {
     fill.value = reducedMotion
       ? withTiming(value, { duration: 120 })
-      : withSpring(value, { damping: 18, stiffness: 200 });
+      : // `mass` pinned: Reanimated 4 defaults it to 4, which overshot the fill
+        // by a third and kept it settling for four seconds after every clear.
+        withSpring(value, { damping: 18, stiffness: 200, mass: 1 });
   }, [value, reducedMotion, fill]);
 
   // Scaled, not resized. Animating `width` forces a layout pass on every frame
@@ -64,7 +71,7 @@ export function PulseMeter({ value, combo, freezeCharges, reducedMotion }: Props
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { alignSelf: 'stretch', gap: 5 },

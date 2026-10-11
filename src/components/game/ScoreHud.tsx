@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -39,7 +39,7 @@ type Props = {
  * as its subtitle. That also gives a truer hierarchy: the live score dominates,
  * and the number to beat reads directly beneath it.
  */
-export function ScoreHud({
+export const ScoreHud = memo(function ScoreHud({
   score,
   highScore,
   coins,
@@ -61,9 +61,13 @@ export function ScoreHud({
     const grew = score > previous.current;
     previous.current = score;
     if (!grew || reducedMotion) return;
+    // Timed, not sprung. These springs were tuned for a mass of 1 and
+    // Reanimated 4 defaults it to 4: the first one took over eight seconds to
+    // finish, so in play the score sat enlarged at ~112% and every placement
+    // restarted the same never-ending spring instead of popping.
     pop.value = withSequence(
-      withSpring(1.12, { damping: 9, stiffness: 400 }),
-      withSpring(1, { damping: 13, stiffness: 300 }),
+      withTiming(1.12, { duration: 90, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: 180, easing: Easing.out(Easing.quad) }),
     );
   }, [score, reducedMotion, pop]);
 
@@ -144,7 +148,7 @@ export function ScoreHud({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: { alignSelf: 'stretch', alignItems: 'center' },

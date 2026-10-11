@@ -18,6 +18,12 @@ export type TurnInput = {
 export type ResolvedTurn = TurnResult & {
   /** The Pulse meter filled this turn; the caller should grant a power-up. */
   pulseFull: boolean;
+  /**
+   * The board with the piece written in, before anything clears — what the UI
+   * shows while the clear plays. Taken from the engine so that frame can never
+   * draw a different placement from the one that was scored.
+   */
+  placedBoard: Board;
 };
 
 /**
@@ -97,6 +103,7 @@ export function resolveTurn(input: TurnInput): ResolvedTurn {
     freezeCharges,
     pulseMeter,
     pulseFull,
+    placedBoard: placement.board,
     score,
   };
 }

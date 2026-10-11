@@ -30,6 +30,27 @@ export const MAX_BOARD_WIDTH = 520;
  */
 export const CHROME_HEIGHT = 420;
 
+/**
+ * The part of {@link CHROME_HEIGHT} that pays for the screen's own top and
+ * bottom padding (safe-area insets plus the play screen's minimum margins).
+ *
+ * The rest of the chrome — HUD, Pulse meter, tray, power-up bar — measures about
+ * 360pt, so 420 only covered ~60pt of padding: enough on an SE-class phone, and
+ * ~40pt short on a Face ID iPhone (62pt top, 34pt bottom). Nothing noticed while
+ * the board was width-limited, which it is on every phone without the tutorial
+ * card; with it, the board overflowed its slot and the card overlapped it.
+ */
+export const SAFE_AREA_ALLOWANCE = 60;
+
+/**
+ * The height to budget the board against, given the padding the play screen
+ * actually applies above and below its content. Charges only what exceeds
+ * {@link SAFE_AREA_ALLOWANCE}, so screens that already fit are unchanged.
+ */
+export function layoutHeight(height: number, topPadding: number, bottomPadding: number): number {
+  return height - Math.max(0, topPadding + bottomPadding - SAFE_AREA_ALLOWANCE);
+}
+
 /** Below this the grid stops being playable, so overflow is the lesser evil. */
 export const MIN_BOARD_SIZE = 220;
 

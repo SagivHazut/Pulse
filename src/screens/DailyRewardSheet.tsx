@@ -84,8 +84,9 @@ export function DailyRewardSheet({ visible, onClose }: Props) {
       if (amount <= 0) return;
       playSfx('coin');
       haptics.success();
+      // No toast: the reveal is the confirmation, and announces itself. Sheets
+      // now draw toasts over themselves, so one here would sit on the reveal.
       setClaimed({ amount, day, doubled });
-      showToast(`+${amount.toLocaleString()} coins`, 'success');
       closeTimer.current = setTimeout(handleClose, REVEAL_MS);
     },
     [handleClose],

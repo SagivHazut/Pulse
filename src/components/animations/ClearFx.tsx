@@ -23,6 +23,14 @@ import type { ClearEvent } from '../../stores/useGameStore';
  * Like the particle pool, all of it is mounted once and driven by a handful of
  * shared values. A clear only writes those values, so the extra spectacle costs
  * no React work in the frame that already has the most of it.
+ *
+ * Every view's style is still recomputed on every frame of every effect, so a
+ * view that is not lit must return the same primitive-only style each time.
+ * Reanimated skips the native write only when the new style is shallow-equal to
+ * the last one — a fresh transform array never is — and every view it does
+ * write is re-rendered by React once more a second or two later, when
+ * Reanimated syncs settled animation props back. Writing all 34 views when a
+ * single line lit two of them is what made streaks and multi-line clears drag.
  */
 
 const ROWS = GAME_CONFIG.rows;
@@ -87,11 +95,13 @@ const Beam = memo(function Beam({
       : p < 0.3
         ? p / 0.3
         : Math.max(0, 1 - (p - 0.3) / 0.7);
+    // Unlit or faded out: one primitive, so no native write (see file header).
+    if (!on || envelope <= 0) return { opacity: 0 };
     const reach = bolt ? 1 : Math.min(1, p / 0.3);
     const thickness = 1 + 0.35 * strength.value * Math.max(0, 1 - p);
 
     return {
-      opacity: on ? envelope : 0,
+      opacity: envelope,
       backgroundColor: bolt ? boltColor : lineColor,
       transform: isRow
         ? [{ scaleX: reach }, { scaleY: thickness }]
@@ -109,9 +119,10 @@ const Beam = memo(function Beam({
       : p < 0.25
         ? p / 0.25
         : Math.max(0, 1 - (p - 0.25) / 0.45);
+    if (!on || envelope <= 0) return { opacity: 0 };
     const reach = bolt ? 1 : Math.min(1, p / 0.25);
     return {
-      opacity: on ? envelope : 0,
+      opacity: envelope,
       transform: isRow ? [{ scaleX: reach }] : [{ scaleY: reach }],
     };
   });
@@ -166,12 +177,13 @@ const Blast = memo(function Blast({
   const { kind, progress, targetRow, targetCol } = fx;
 
   const ring = useAnimatedStyle(() => {
-    const on = kind.value === KIND_BOMB;
     const p = progress.value;
+    const opacity = kind.value === KIND_BOMB ? Math.max(0, 1 - p) : 0;
+    if (opacity <= 0) return { opacity: 0 };
     const cx = targetCol.value * stride + cellSize / 2;
     const cy = targetRow.value * stride + cellSize / 2;
     return {
-      opacity: on ? Math.max(0, 1 - p) : 0,
+      opacity,
       // Placed by translate rather than left/top, so every frame stays on
       // Reanimated's direct path instead of forcing a layout pass.
       transform: [
@@ -183,12 +195,13 @@ const Blast = memo(function Blast({
   });
 
   const coreStyle = useAnimatedStyle(() => {
-    const on = kind.value === KIND_BOMB;
     const p = progress.value;
+    const opacity = kind.value === KIND_BOMB ? Math.max(0, 0.9 - p * 1.4) : 0;
+    if (opacity <= 0) return { opacity: 0 };
     const cx = targetCol.value * stride + cellSize / 2;
     const cy = targetRow.value * stride + cellSize / 2;
     return {
-      opacity: on ? Math.max(0, 0.9 - p * 1.4) : 0,
+      opacity,
       transform: [
         { translateX: cx - size / 2 },
         { translateY: cy - size / 2 },
@@ -208,21 +221,25 @@ const Blast = memo(function Blast({
           coreStyle,
         ]}
       />
+      {/*
+        The ring's border is on a static child: on iOS, animating opacity on a
+        bordered view re-rasterises its border image on every frame, and this is
+        the biggest one in the game.
+      */}
       <Animated.View
         pointerEvents="none"
-        style={[
-          styles.abs,
-          styles.origin,
-          {
+        style={[styles.abs, styles.origin, { width: size, height: size }, ring]}
+      >
+        <View
+          style={{
             width: size,
             height: size,
             borderRadius: size / 2,
             borderWidth: Math.max(6, cellSize * 0.22),
             borderColor: color,
-          },
-          ring,
-        ]}
-      />
+          }}
+        />
+      </Animated.View>
     </>
   );
 });

@@ -16,8 +16,10 @@ export {
   CHROME_HEIGHT,
   MAX_BOARD_WIDTH,
   MIN_BOARD_SIZE,
+  SAFE_AREA_ALLOWANCE,
   TUTORIAL_CARD_HEIGHT,
   canReserveHeight,
+  layoutHeight,
   tutorialReserve,
   type BoardMetrics,
 } from '../game/boardMetrics';

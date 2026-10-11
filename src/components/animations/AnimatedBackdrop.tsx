@@ -81,7 +81,11 @@ const DriftingBlock = memo(function DriftingBlock({ block }: { block: Drifter })
  * The app's background: a theme gradient, a few very quiet drifting blocks, and
  * a danger wash that rises with board tension.
  */
-export function AnimatedBackdrop({ tension = 0, animated = true, reducedMotion = false }: Props) {
+export const AnimatedBackdrop = memo(function AnimatedBackdrop({
+  tension = 0,
+  animated = true,
+  reducedMotion = false,
+}: Props) {
   const theme = useTheme();
   const { width, height } = useWindowDimensions();
 
@@ -118,4 +122,4 @@ export function AnimatedBackdrop({ tension = 0, animated = true, reducedMotion =
       />
     </>
   );
-}
+});

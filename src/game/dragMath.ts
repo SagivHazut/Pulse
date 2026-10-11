@@ -83,6 +83,101 @@ export function canPlaceOnGrid(
   return true;
 }
 
+/**
+ * How far above the finger the dragged piece's centre sits.
+ *
+ * The *bottom edge* clears the fingertip by a fixed margin. This used to be a
+ * constant lift of the centre, which cleared a single block comfortably but
+ * left the lower row of every 3-tall piece — and half of a 5-bar — under the
+ * thumb, along with its placement preview.
+ */
+export function liftForPiece(pieceHeight: number, cellSize: number): number {
+  'worklet';
+  return pieceHeight / 2 + Math.max(cellSize * 0.85, 34);
+}
+
+/**
+ * True when at least one tile of the piece would sit on the grid — exactly the
+ * tiles Board draws as a ghost.
+ *
+ * {@link isOffBoard} keeps a two-cell margin around the grid so a piece hanging
+ * off an edge still previews, but that margin also covered the tray: a piece
+ * put back over its own slot has its anchor on row 8 or 9 with no tile on the
+ * board, and releasing it there was scored as a rejected drop — error sound,
+ * error haptic, wobble and a board shake for what was just a change of mind.
+ */
+export function touchesBoard(
+  cells: readonly DragCell[],
+  row: number,
+  col: number,
+  rows: number,
+  columns: number,
+): boolean {
+  'worklet';
+  for (let i = 0; i < cells.length; i += 1) {
+    const r = row + cells[i].r;
+    const c = col + cells[i].c;
+    if (r >= 0 && c >= 0 && r < rows && c < columns) return true;
+  }
+  return false;
+}
+
+/**
+ * True when the finger is back over the tray, at or below the top edge of its
+ * slot. `fingerDy` is the finger's offset from the slot centre.
+ *
+ * Pieces are lifted so their bottom edge clears the finger (see
+ * {@link liftForPiece}), so a tall piece's top rows hang over the board's
+ * bottom rows while the finger is still in the tray. A target there that would
+ * be rejected is a put-back or a tap, not a drop: no red ghost, no error.
+ */
+export function fingerInTray(fingerDy: number, slotSize: number): boolean {
+  'worklet';
+  return fingerDy >= -slotSize / 2;
+}
+
+/**
+ * Clears every full row and column of a flat 0/1 grid, in place — all of them
+ * found before any is cleared, exactly as the engine resolves a placement, so a
+ * row and a column crossing at a cell both go.
+ *
+ * Used to keep the drag worklet's board mirror honest between a drop and the
+ * store publishing it. Power-tile cascades are left marked: the mirror may
+ * refuse a drop the engine would allow until JS catches up, never the reverse.
+ * Assumes at most 31 rows and columns (bitmasks).
+ */
+export function clearFullLines(grid: number[], rows: number, columns: number): void {
+  'worklet';
+  let fullRows = 0;
+  let fullCols = 0;
+  for (let r = 0; r < rows; r += 1) {
+    let full = true;
+    for (let c = 0; c < columns; c += 1) {
+      if (grid[r * columns + c] !== 1) {
+        full = false;
+        break;
+      }
+    }
+    if (full) fullRows |= 1 << r;
+  }
+  for (let c = 0; c < columns; c += 1) {
+    let full = true;
+    for (let r = 0; r < rows; r += 1) {
+      if (grid[r * columns + c] !== 1) {
+        full = false;
+        break;
+      }
+    }
+    if (full) fullCols |= 1 << c;
+  }
+  if (fullRows === 0 && fullCols === 0) return;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < columns; c += 1) {
+      if ((fullRows >> r) & 1 || (fullCols >> c) & 1) grid[r * columns + c] = 0;
+    }
+  }
+}
+
 /** True when the target is far enough from the board that no preview should show. */
 export function isOffBoard(
   row: number,

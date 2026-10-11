@@ -16,7 +16,14 @@ import { useRouterStore } from '../stores/useRouterStore';
 import { showToast } from '../stores/useUiStore';
 import { BLOCK_FINISHES, type BlockFinish } from '../theme/finishes';
 import { THEMES, type Theme } from '../theme/themes';
-import { ELEVATION, FONT_SIZE, FONT_WEIGHT, RADIUS, SPACING } from '../theme/tokens';
+import {
+  ELEVATION,
+  FONT_SIZE,
+  FONT_WEIGHT,
+  RADIUS,
+  SCROLL_PRESS_DELAY,
+  SPACING,
+} from '../theme/tokens';
 import type { BlockColorId } from '../types';
 
 const PREVIEW_COLORS: BlockColorId[] = ['aqua', 'violet', 'coral', 'amber', 'rose'];
@@ -24,7 +31,9 @@ const PREVIEW_COLORS: BlockColorId[] = ['aqua', 'violet', 'coral', 'amber', 'ros
 export function ThemesScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const go = useRouterStore((s) => s.go);
+  // Back, not Home: Themes is also reached from Settings, which may itself have
+  // been opened mid-run from the HUD.
+  const back = useRouterStore((s) => s.back);
 
   const unlocked = usePlayerStore((s) => s.unlockedThemes);
   const selected = usePlayerStore((s) => s.selectedTheme);
@@ -90,7 +99,7 @@ export function ThemesScreen() {
       <AnimatedBackdrop animated={false} />
 
       <View style={[styles.header, { paddingTop: insets.top + SPACING.xs }]}>
-        <IconButton icon={(color) => <BackArrow color={color} />} label="Back" onPress={() => go('home')} />
+        <IconButton icon={(color) => <BackArrow color={color} />} label="Back" onPress={back} />
         <Text style={[styles.title, { color: theme.colors.textPrimary }]}>Themes</Text>
         <View
           style={[
@@ -125,6 +134,8 @@ export function ThemesScreen() {
               key={item.id}
               onPress={() => handlePress(item)}
               scaleTo={0.98}
+              // The cards fill the list, so nearly every scroll starts on one.
+              unstable_pressDelay={SCROLL_PRESS_DELAY}
               accessibilityLabel={`${item.name} theme${isSelected ? ', selected' : ''}${
                 isUnlocked ? '' : `, locked, costs ${item.price} coins`
               }`}
@@ -228,6 +239,7 @@ export function ThemesScreen() {
                 key={finish.id}
                 onPress={() => handleFinishPress(finish)}
                 scaleTo={0.97}
+                unstable_pressDelay={SCROLL_PRESS_DELAY}
                 accessibilityLabel={`${finish.name} block style${active ? ', selected' : ''}${
                   owned ? '' : `, locked, costs ${finish.price} coins`
                 }`}

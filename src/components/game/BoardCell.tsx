@@ -1,4 +1,4 @@
-import React, { memo, useEffect } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -35,9 +35,19 @@ type Props = {
  */
 export const BoardCell = memo(
   function BoardCell({ cell, size, left, top, colors, blocks, clearing, reducedMotion }: Props) {
-    const scale = useSharedValue(cell ? 1 : 0);
-    const opacity = useSharedValue(cell ? 1 : 0);
-    const filled = cell !== null;
+    /**
+     * Bomb and Bolt empty the board in the same write that flags the cells as
+     * clearing — unlike a placement, whose first beat keeps them drawn — so the
+     * tile view unmounted on the first frame and no burst ever played. Remember
+     * the last tile and keep drawing it until its burst is over.
+     */
+    const [kept, setKept] = useState(cell);
+    if (cell !== null && cell !== kept) setKept(cell);
+    const shown = cell ?? (clearing ? kept : null);
+
+    const scale = useSharedValue(shown ? 1 : 0);
+    const opacity = useSharedValue(shown ? 1 : 0);
+    const filled = shown !== null;
 
     useEffect(() => {
       if (clearing) return;
@@ -46,8 +56,12 @@ export const BoardCell = memo(
           scale.value = 1;
           opacity.value = 1;
         } else {
+          // A slight squash, not a grow from nothing: the drag layer keeps the
+          // piece drawn, full size, on these very cells until this render — so
+          // popping up from zero read as the piece vanishing and coming back.
+          scale.value = Math.max(scale.value, 0.85);
+          opacity.value = 1;
           scale.value = withSpring(1, { damping: 12, stiffness: 320, mass: 0.6 });
-          opacity.value = withTiming(1, { duration: 90 });
         }
       } else {
         scale.value = 0;
@@ -56,7 +70,16 @@ export const BoardCell = memo(
     }, [filled, clearing, reducedMotion, scale, opacity]);
 
     useEffect(() => {
-      if (!clearing || !filled) return;
+      if (!clearing || !shown) return;
+      /**
+       * Every burst starts whole. A tile placed by the very move that clears it
+       * never ran the fill pop (the effect above stands down while clearing), so
+       * it burst from the empty cell's 0/0 and the player never saw the blocks
+       * that completed the line. Keyed on the tile object: only a newly written
+       * tile changes identity, since boards are copied row by row.
+       */
+      scale.value = 1;
+      opacity.value = 1;
       if (reducedMotion) {
         opacity.value = withTiming(0, { duration: ANIMATION.clearTotalMs });
         return;
@@ -71,7 +94,7 @@ export const BoardCell = memo(
         ANIMATION.clearAnticipationMs,
         withTiming(0, { duration: ANIMATION.clearBurstMs }),
       );
-    }, [clearing, filled, reducedMotion, scale, opacity]);
+    }, [clearing, shown, reducedMotion, scale, opacity]);
 
     const animatedStyle = useAnimatedStyle(() => ({
       opacity: opacity.value,
@@ -94,16 +117,16 @@ export const BoardCell = memo(
             borderColor: colors.gridLine,
           }}
         />
-        {cell ? (
+        {shown ? (
           <Animated.View
             pointerEvents="none"
             style={[{ position: 'absolute', left, top }, animatedStyle]}
           >
             <Tile
               size={size}
-              skin={blocks[cell.colorId]}
-              power={cell.power}
-              emphasis={cell.power ? 0.9 : 0}
+              skin={blocks[shown.colorId]}
+              power={shown.power}
+              emphasis={shown.power ? 0.9 : 0}
             />
           </Animated.View>
         ) : null}
