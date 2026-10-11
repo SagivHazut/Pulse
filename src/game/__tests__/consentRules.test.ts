@@ -1,4 +1,6 @@
 import {
+  cachedCanRequestAds,
+  consentFormOwed,
   isConsentUnresolved,
   resolveCanRequestAds,
   resolvePrivacyOptionsRequired,
@@ -95,5 +97,68 @@ describe('resolvePrivacyOptionsRequired', () => {
       resolvePrivacyOptionsRequired({ privacyOptionsRequirementStatus: 'UNKNOWN' }, true),
     ).toBe(true);
     expect(resolvePrivacyOptionsRequired({}, false)).toBe(false);
+  });
+});
+
+/**
+ * Read after the consent form failed to load or present. Getting this wrong in
+ * one direction runs ads without consent; in the other, it adds a UMP round
+ * trip to every ad tap for the rest of the session.
+ */
+describe('consentFormOwed', () => {
+  it('owes the form while UMP says consent is required', () => {
+    // The info update succeeded and only the form failed: the verdict stands,
+    // and the next ad asks again.
+    expect(consentFormOwed({ status: 'REQUIRED', canRequestAds: false })).toBe(true);
+    // No verdict on ads at all reads as a refusal here, not as permission.
+    expect(consentFormOwed({ status: 'REQUIRED' })).toBe(true);
+  });
+
+  it('does not hold up ads UMP still allows on an earlier answer', () => {
+    // Re-consent wanted, but ads may run: retrying at every tap would only
+    // delay each ad, and on iOS the retry from a sheet cannot present anyway.
+    expect(consentFormOwed({ status: 'REQUIRED', canRequestAds: true })).toBe(false);
+  });
+
+  it('owes nothing once consent is settled either way', () => {
+    expect(consentFormOwed({ status: 'OBTAINED', canRequestAds: true })).toBe(false);
+    expect(consentFormOwed({ status: 'NOT_REQUIRED', canRequestAds: true })).toBe(false);
+  });
+
+  it('owes nothing when UMP answered with nothing to say', () => {
+    // No message published. Retrying that at every tap would fix nothing.
+    // (An update that never got through is not this case: see below.)
+    expect(consentFormOwed({ status: 'UNKNOWN', isConsentFormAvailable: false })).toBe(false);
+    expect(consentFormOwed(undefined)).toBe(false);
+    expect(consentFormOwed(null)).toBe(false);
+  });
+});
+
+/**
+ * Read when UMP has not answered this session — an offline launch. Its status
+ * is then UNKNOWN too, and reading that as "no message published" served ads,
+ * once the network came back, to an EEA player who was never asked.
+ */
+describe('cachedCanRequestAds', () => {
+  it('refuses on the first-install payload UMP gives with no network', () => {
+    expect(
+      cachedCanRequestAds({ status: 'UNKNOWN', canRequestAds: false, isConsentFormAvailable: false }),
+    ).toBe(false);
+    // The same payload, answered, is allowed: the difference is only whether
+    // UMP was reached.
+    expect(
+      resolveCanRequestAds({ status: 'UNKNOWN', canRequestAds: false, isConsentFormAvailable: false }, true),
+    ).toBe(true);
+  });
+
+  it('keeps ads for a returning player whose earlier answer UMP still honours', () => {
+    expect(cachedCanRequestAds({ status: 'OBTAINED', canRequestAds: true })).toBe(true);
+    expect(cachedCanRequestAds({ status: 'NOT_REQUIRED', canRequestAds: true })).toBe(true);
+  });
+
+  it('refuses whenever the verdict is missing', () => {
+    expect(cachedCanRequestAds({ status: 'OBTAINED' })).toBe(false);
+    expect(cachedCanRequestAds(undefined)).toBe(false);
+    expect(cachedCanRequestAds(null)).toBe(false);
   });
 });

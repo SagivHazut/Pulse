@@ -120,3 +120,49 @@ describe('MockAdService', () => {
     await expect(pending).resolves.toBe(true);
   });
 });
+
+/**
+ * The load contract every provider shares with the AdMob adapter. The facade
+ * now asks for a load whenever a player meets "Ad unavailable", so a preload
+ * has to be safe to call at any time.
+ */
+describe('MockAdService preloading', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('never re-rolls a ready ad away', async () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0.9);
+    const service = new MockAdService({ fillFailureRate: 0.5, loadDelayMs: 0 });
+    await service.preloadRewarded();
+    expect(service.isRewardedReady()).toBe(true);
+
+    // This roll would be a no-fill, but nothing is requested over a ready ad.
+    random.mockReturnValue(0);
+    await service.preloadRewarded();
+    expect(service.isRewardedReady()).toBe(true);
+  });
+
+  it('joins a load in flight rather than starting another', async () => {
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0.9);
+    const service = new MockAdService({ fillFailureRate: 0.5, loadDelayMs: 0 });
+
+    const first = service.preloadRewarded();
+    const second = service.preloadRewarded();
+    expect(second).toBe(first);
+    await second;
+    expect(random).toHaveBeenCalledTimes(1);
+  });
+
+  it('fills on a later request after a no-fill', async () => {
+    // The facade's retry on "unavailable" depends on this.
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    const service = new MockAdService({ fillFailureRate: 0.5, loadDelayMs: 0 });
+    await service.preloadRewarded();
+    expect(service.isRewardedReady()).toBe(false);
+
+    random.mockReturnValue(0.9);
+    await service.preloadRewarded();
+    expect(service.isRewardedReady()).toBe(true);
+  });
+});

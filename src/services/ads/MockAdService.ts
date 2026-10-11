@@ -39,6 +39,8 @@ export class MockAdService implements AdService {
   private options: Required<MockAdOptions>;
   private rewardedReady = false;
   private interstitialReady = false;
+  private rewardedLoading: Promise<void> | null = null;
+  private interstitialLoading: Promise<void> | null = null;
 
   constructor(options: MockAdOptions = {}) {
     this.options = { ...DEFAULTS, ...options };
@@ -49,14 +51,31 @@ export class MockAdService implements AdService {
     await Promise.all([this.preloadRewarded(), this.preloadInterstitial()]);
   }
 
-  async preloadRewarded(): Promise<void> {
-    await wait(this.options.loadDelayMs);
-    this.rewardedReady = Math.random() > this.options.fillFailureRate;
+  /**
+   * Same contract as the AdMob adapter: a ready ad is never re-rolled away, and
+   * a call while a load is in flight joins it instead of starting another.
+   * Loads are now asked for from more places (an "Ad unavailable" tap, a
+   * consent grant in Settings), and without this a call that landed on a ready
+   * mock ad could lose it to a fresh 5% no-fill roll.
+   */
+  preloadRewarded(): Promise<void> {
+    if (this.rewardedReady) return Promise.resolve();
+    this.rewardedLoading ??= (async () => {
+      await wait(this.options.loadDelayMs);
+      this.rewardedReady = Math.random() > this.options.fillFailureRate;
+      this.rewardedLoading = null;
+    })();
+    return this.rewardedLoading;
   }
 
-  async preloadInterstitial(): Promise<void> {
-    await wait(this.options.loadDelayMs);
-    this.interstitialReady = Math.random() > this.options.fillFailureRate;
+  preloadInterstitial(): Promise<void> {
+    if (this.interstitialReady) return Promise.resolve();
+    this.interstitialLoading ??= (async () => {
+      await wait(this.options.loadDelayMs);
+      this.interstitialReady = Math.random() > this.options.fillFailureRate;
+      this.interstitialLoading = null;
+    })();
+    return this.interstitialLoading;
   }
 
   isRewardedReady(): boolean {

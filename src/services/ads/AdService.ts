@@ -24,20 +24,43 @@ export interface AdService {
   /** Resolves true only when the provider confirms the reward was earned. */
   showRewarded(type: RewardType): Promise<RewardResult>;
   showInterstitial(): Promise<boolean>;
+  /**
+   * Ask for an ad. Must be safe to call at any time: a ready ad is never
+   * replaced, and a call while a load is in flight does not start another.
+   */
   preloadRewarded(): Promise<void>;
   preloadInterstitial(): Promise<void>;
   isRewardedReady(): boolean;
   isInterstitialReady(): boolean;
+  /**
+   * Drop every loaded or loading ad that is not on screen, so the next load
+   * uses the current consent. Optional: only a provider whose request options
+   * depend on consent needs it.
+   */
+  discardUnshown?(): void;
 }
 
 export type RewardResult = {
   /** True only on a provider-confirmed completion. */
   earned: boolean;
-  /** Present when the ad could not be shown or did not complete. */
-  reason?: 'unavailable' | 'dismissed' | 'error' | 'no_consent';
+  /**
+   * Present when the ad could not be shown or did not complete.
+   * `consent_needed`: the consent form is owed, and the offer cannot present it.
+   */
+  reason?: 'unavailable' | 'dismissed' | 'error' | 'no_consent' | 'consent_needed';
 };
 
 export const AD_UNAVAILABLE_MESSAGE = 'Ad unavailable. Try again shortly.';
+
+/**
+ * Where a player who owes the consent form can actually answer it. Both places
+ * are screens, not sheets, so the form presents there on iOS: Settings > Ad
+ * preferences when UMP offers it, and Home, which asks again on its own.
+ */
+export const CONSENT_NEEDED_SETTINGS_MESSAGE =
+  'Ads need your privacy choice first: Settings → Ad preferences.';
+export const CONSENT_NEEDED_HOME_MESSAGE =
+  'Ads need your privacy choice first. It opens on the Home screen.';
 
 /**
  * Real unit ids come from `expo.extra.admob` in app.json, so going live is a
