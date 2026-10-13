@@ -60,6 +60,46 @@ PLAY YOUR WAY
 Pulse Blocks is free and supported by optional ads. Watch one to continue a run or to double a daily reward — you never have to.
 ```
 
+## Description, Google Play (keyword-tuned, 4000 max)
+
+Google Play has no keyword field — it indexes this text — so this version works
+the searches players actually use ("block puzzle", "brain game", "offline
+puzzle", "relaxing", "no wifi") into the copy. Same facts as above, nothing new
+promised.
+
+```
+Pulse Blocks is a free block puzzle game you can play offline — a relaxing brain game for a one-minute break or a long session.
+
+HOW TO PLAY
+Drag blocks onto the 8×8 grid. Fill a row or a column to clear it. Clear lines back to back to build combos and multiply your score. There is no timer: a run only ends when none of your three pieces will fit, so you can plan every move.
+
+TWO GAME MODES
+• Classic — the pure block puzzle: blocks, lines and combos.
+• Pulse — power blocks, bombs and the Pulse meter. Every line you clear charges the meter and earns free power-ups.
+
+POWER-UPS
+• Bomb — blast a 3×3 area of the board.
+• Bolt — clear a whole row and column at once.
+• Refresh — swap your three pieces for new ones.
+
+THEMES AND STYLES
+• Eight colorful themes to unlock: Neon, Ocean, Candy, Galaxy, Ember, Ice, Retro and Mono.
+• Four block styles: Gloss, Flat, Bevel and Outline.
+• Ten achievements and levels to climb.
+
+DAILY REWARDS
+Come back every day for a seven-day reward cycle, with a mystery prize on day seven.
+
+PLAY ANYWHERE
+• Offline puzzle game — no Wi-Fi needed.
+• Reduced-motion setting for a calmer board.
+• Sound, music and haptics can each be turned off.
+
+Pulse Blocks is free to play and supported by optional ads. Watch one to continue a run or to double a daily reward — you never have to.
+
+If you enjoy it, rate it and share it with a friend from Settings.
+```
+
 ## Keywords (App Store, 100 max, comma-separated, no spaces)
 
 ```
@@ -74,7 +114,7 @@ another company's trademark.
 | Field | Value |
 | --- | --- |
 | Support URL | `https://sagivhazut.github.io/Pulse/privacy.html` (its Contact section has your email) |
-| Marketing URL | leave empty |
+| Marketing URL | `https://sagivhazut.github.io` (hosts app-ads.txt for AdMob; Play's "Website" field gets the same) |
 | Privacy Policy URL | `https://sagivhazut.github.io/Pulse/privacy.html` |
 
 ## Category
