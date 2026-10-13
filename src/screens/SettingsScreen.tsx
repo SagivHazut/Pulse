@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AnimatedBackdrop } from '../components/animations/AnimatedBackdrop';
@@ -23,7 +23,8 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useRouterStore } from '../stores/useRouterStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { showToast } from '../stores/useUiStore';
-import { APP_VERSION } from '../constants/app';
+import { APP_NAME, APP_STORE_ID, APP_VERSION, PLAY_PACKAGE } from '../constants/app';
+import { storeLinks } from '../game/storeLinks';
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SCROLL_PRESS_DELAY, SPACING } from '../theme/tokens';
 
 export function SettingsScreen() {
@@ -192,6 +193,13 @@ export function SettingsScreen() {
           </View>
         </Section>
 
+        {STORE ? (
+          <Section title="Support the game">
+            <LinkRow label={`Rate ${APP_NAME}`} onPress={rateApp} />
+            <LinkRow label="Share with a friend" onPress={shareApp} />
+          </Section>
+        ) : null}
+
         <Section title="Legal">
           {/*
             Hidden rather than shown-and-broken when unconfigured. A "Privacy
@@ -249,6 +257,25 @@ export function SettingsScreen() {
       </ScrollView>
     </View>
   );
+}
+
+/** Hidden where the store listing does not exist yet (see `storeLinks`). */
+const STORE = storeLinks(Platform.OS, PLAY_PACKAGE, APP_STORE_ID);
+
+function rateApp() {
+  if (!STORE) return;
+  // The store app's review page, or its web page where there is no store app.
+  Linking.openURL(STORE.rate)
+    .catch(() => Linking.openURL(STORE.rateFallback))
+    .catch(() => showToast("Couldn't open the store", 'warning'));
+}
+
+function shareApp() {
+  if (!STORE) return;
+  // The message carries the link itself: Android's share sheet ignores `url`.
+  void Share.share({
+    message: `I'm hooked on ${APP_NAME} — a quick, satisfying block puzzle. Beat my score: ${STORE.share}`,
+  }).catch(() => undefined);
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

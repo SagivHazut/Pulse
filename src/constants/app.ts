@@ -47,6 +47,17 @@ function readLegalLinks(): LegalLinks {
 
 export const LEGAL_LINKS: LegalLinks = readLegalLinks();
 
+/** The Google Play listing that Rate and Share point at on Android. */
+export const PLAY_PACKAGE = 'com.pulseblocks.game';
+
+/**
+ * The App Store listing's Apple ID (App Store Connect → App Information).
+ *
+ * Null until the iOS app is live: before that there is no page to link to, so
+ * Rate and Share stay hidden on iOS. Set it once the app is released.
+ */
+export const APP_STORE_ID: string | null = null;
+
 /** Whether a configured link is safe to show. */
 export function hasLink(url: string): boolean {
   return url.length > 0;
