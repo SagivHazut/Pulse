@@ -53,10 +53,10 @@ export const PLAY_PACKAGE = 'com.pulseblocks.game';
 /**
  * The App Store listing's Apple ID (App Store Connect → App Information).
  *
- * Null until the iOS app is live: before that there is no page to link to, so
- * Rate and Share stay hidden on iOS. Set it once the app is released.
+ * Rate and Share on iOS point here. The listing only opens for players once the
+ * app is released, so ship this in a version that goes out after approval.
  */
-export const APP_STORE_ID: string | null = null;
+export const APP_STORE_ID: string | null = '6816479717';
 
 /** Whether a configured link is safe to show. */
 export function hasLink(url: string): boolean {
