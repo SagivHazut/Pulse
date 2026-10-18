@@ -3,6 +3,12 @@
     "name": "Pulse Blocks",
     "slug": "pulse-blocks",
     "version": "1.0.0",
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/6108c0cb-e162-46a0-ab47-5eaa3662af59",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "pulseblocks",
@@ -18,7 +24,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.pulseblocks.game",
       "appleTeamId": "L6G922MBP2",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "UIViewControllerBasedStatusBarAppearance": false,
         "NSUserTrackingUsageDescription": "This identifier is used to show you more relevant ads. You can play the whole game without allowing it.",
@@ -27,7 +33,7 @@
     },
     "android": {
       "package": "com.pulseblocks.game",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#0A0C17",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -42,6 +48,10 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "permissions": [
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "com.google.android.gms.permission.AD_ID"
       ]
     },
     "web": {
@@ -135,7 +145,11 @@
         "privacy": "https://sagivhazut.github.io/Pulse/privacy.html",
         "support": "mailto:sagivhazut@gmail.com"
       },
-      "demoSeed": false
-    }
+      "demoSeed": false,
+      "eas": {
+        "projectId": "6108c0cb-e162-46a0-ab47-5eaa3662af59"
+      }
+    },
+    "owner": "sagivhazut"
   }
 }

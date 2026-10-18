@@ -11,6 +11,7 @@
     "expo-linear-gradient": "~57.0.1",
     "expo-status-bar": "~57.0.1",
     "expo-tracking-transparency": "~57.0.1",
+    "expo-updates": "~57.0.26",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.2",
@@ -51,7 +52,8 @@
     "icons": "python3 scripts/generate-icons.py",
     "prebuild:clean": "expo prebuild --clean",
     "preflight": "node scripts/preflight.js",
-    "legal": "node scripts/build-legal-pages.js"
+    "legal": "node scripts/build-legal-pages.js",
+    "update": "eas update --channel production"
   },
   "private": true,
   "reanimated": {
