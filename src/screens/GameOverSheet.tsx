@@ -14,6 +14,7 @@ import {
   type RewardOutcome,
 } from '../services/ads';
 import { playSfx } from '../services/audio';
+import { maybeAskForReview } from '../services/review';
 import { useGameStore } from '../stores/useGameStore';
 import { useMonetizationStore } from '../stores/useMonetizationStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -89,6 +90,24 @@ export function GameOverSheet() {
       mounted.current = false;
     };
   }, []);
+  /**
+   * A new personal best is the moment to ask for a rating (see
+   * `game/reviewPrompt.ts` for how rarely). After a beat, so the sheet and its
+   * confetti land first; and never over an ad the player has just started.
+   */
+  useEffect(() => {
+    if (!rewards?.isHighScore) return;
+    const timer = setTimeout(() => {
+      if (!mounted.current || useMonetizationStore.getState().adInFlight) return;
+      void maybeAskForReview({
+        isHighScore: true,
+        score: useGameStore.getState().score,
+        totalGames: usePlayerStore.getState().totalGames,
+      });
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [rewards]);
+
   /**
    * This game over is still the one on screen. Read live, not from a render:
    * the sheet outlives its run by a commit — a revive has set 'playing', and
