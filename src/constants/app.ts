@@ -1,4 +1,7 @@
 import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
+
+import { versionLabel } from '../game/versionLabel';
 
 /** App-level identity and outbound links. */
 
@@ -13,6 +16,12 @@ export const APP_NAME = 'Pulse Blocks';
  * environments with no config (plain unit tests).
  */
 export const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+
+/** What Settings shows: the version, and the over-the-air update if one is running. */
+export const APP_VERSION_LABEL = versionLabel(APP_VERSION, {
+  embedded: Updates.isEmbeddedLaunch,
+  createdAt: Updates.createdAt,
+});
 
 export type LegalLinks = {
   privacy: string;

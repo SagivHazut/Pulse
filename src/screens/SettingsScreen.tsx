@@ -23,7 +23,7 @@ import { usePlayerStore } from '../stores/usePlayerStore';
 import { useRouterStore } from '../stores/useRouterStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
 import { showToast } from '../stores/useUiStore';
-import { APP_NAME, APP_STORE_ID, APP_VERSION, PLAY_PACKAGE } from '../constants/app';
+import { APP_NAME, APP_STORE_ID, APP_VERSION_LABEL, PLAY_PACKAGE } from '../constants/app';
 import { storeLinks } from '../game/storeLinks';
 import { FONT_SIZE, FONT_WEIGHT, RADIUS, SCROLL_PRESS_DELAY, SPACING } from '../theme/tokens';
 
@@ -234,7 +234,7 @@ export function SettingsScreen() {
         </Section>
 
         <Text style={[styles.version, { color: theme.colors.textMuted }]}>
-          Pulse Blocks {APP_VERSION} · storage: {storageBackend()} · ads: {currentAdProvider()}
+          Pulse Blocks {APP_VERSION_LABEL} · storage: {storageBackend()} · ads: {currentAdProvider()}
           {currentAdProvider() === 'admob' && usingTestAdUnits() ? ' (test units)' : ''}
           {` · ${[AD_FORMATS.rewarded && 'rewarded', AD_FORMATS.interstitial && 'interstitial']
             .filter(Boolean)
