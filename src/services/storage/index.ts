@@ -107,8 +107,9 @@ const MIGRATED_KEY = 'pb.storage.mmkvMigrated';
  * is indistinguishable from a wiped profile. The marker means this costs one
  * `multiGet` once, ever.
  */
-async function migrateAsyncStorageInto(store: KeyValue): Promise<void> {
-  if (store.getString(MIGRATED_KEY) != null) return;
+/** Resolves false if AsyncStorage could not be read. The marker is then not set. */
+async function migrateAsyncStorageInto(store: KeyValue): Promise<boolean> {
+  if (store.getString(MIGRATED_KEY) != null) return true;
   try {
     const entries = await AsyncStorage.multiGet(MIRRORED_KEYS);
     for (const [key, value] of entries) {
@@ -118,9 +119,10 @@ async function migrateAsyncStorageInto(store: KeyValue): Promise<void> {
       }
     }
   } catch {
-    // An unreadable AsyncStorage is no reason to refuse the faster backend.
+    return false;
   }
   store.set(MIGRATED_KEY, '1');
+  return true;
 }
 
 export function registerPersistedKey(key: string): void {
@@ -137,9 +139,14 @@ export async function hydrateStorage(): Promise<void> {
 
   mmkv = tryLoadMmkv();
   if (mmkv) {
-    backend = 'mmkv';
-    await migrateAsyncStorageInto(mmkv);
-    return;
+    if (await migrateAsyncStorageInto(mmkv)) {
+      backend = 'mmkv';
+      return;
+    }
+    // The old profile could not be read. Do not use MMKV this launch: it is
+    // empty, and the first save would mark a default profile as the real one.
+    // The next launch tries the copy again.
+    mmkv = null;
   }
 
   try {

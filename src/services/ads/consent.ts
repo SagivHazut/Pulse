@@ -144,20 +144,6 @@ function consentOptions(): ConsentOptions | undefined {
   return { debugGeography: DEBUG_GEOGRAPHY_EEA };
 }
 
-/**
- * Clear the stored consent decision so the form can be shown again.
- *
- * Development only. Without it the form appears exactly once per install and
- * every later test run silently reuses the first answer.
- */
-export function resetConsentForTesting(): void {
-  if (!__DEV__) return;
-  loadAdsConsent()?.reset?.();
-  state = { ...INITIAL };
-  inFlight = null;
-  activeRuns.clear();
-}
-
 function loadAdsConsent(): AdsConsentApi | null {
   // Probe first — see native.ts. Importing the SDK without its native module
   // throws, and that throw is what produced a red overlay in Expo Go.

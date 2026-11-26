@@ -90,8 +90,6 @@ const OUTLINE: BlockFinish = {
 /** Registry, cheapest first. Adding a finish needs no other change. */
 export const BLOCK_FINISHES: readonly BlockFinish[] = [GLOSS, FLAT, BEVEL, OUTLINE];
 
-export const DEFAULT_FINISH_ID: BlockFinishId = GLOSS.id;
-
 export function getFinish(id: string): BlockFinish {
   return BLOCK_FINISHES.find((f) => f.id === id) ?? GLOSS;
 }

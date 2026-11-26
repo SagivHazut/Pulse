@@ -107,11 +107,3 @@ export function resolveTurn(input: TurnInput): ResolvedTurn {
     score,
   };
 }
-
-/**
- * Board state after placement but before clears — used by the UI to show blocks
- * landing, then bursting, instead of vanishing on contact.
- */
-export function previewPlacement(board: Board, piece: Piece, row: number, col: number): Board {
-  return placePiece(board, piece, row, col).board;
-}

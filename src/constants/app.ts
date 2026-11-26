@@ -57,8 +57,3 @@ export const PLAY_PACKAGE = 'com.pulseblocks.game';
  * app is released, so ship this in a version that goes out after approval.
  */
 export const APP_STORE_ID: string | null = '6816479717';
-
-/** Whether a configured link is safe to show. */
-export function hasLink(url: string): boolean {
-  return url.length > 0;
-}

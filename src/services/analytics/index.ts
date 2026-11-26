@@ -49,10 +49,6 @@ export function registerAnalyticsProvider(provider: AnalyticsProvider): void {
   providers.push(provider);
 }
 
-export function clearAnalyticsProviders(): void {
-  providers.length = 0;
-}
-
 export function track(event: AnalyticsEvent, params: AnalyticsParams = {}): void {
   const enriched: AnalyticsParams = {
     ...params,
@@ -75,10 +71,6 @@ export function setUserProperty(key: string, value: string | number | boolean): 
       // ignored on purpose
     }
   }
-}
-
-export function resetAnalyticsSession(): void {
-  sessionStartedAt = Date.now();
 }
 
 /** Dev-only sink so events are visible while building. */

@@ -21,10 +21,6 @@ export function randomInt(rng: Rng, minInclusive: number, maxInclusive: number):
   return minInclusive + Math.floor(rng() * (maxInclusive - minInclusive + 1));
 }
 
-export function pick<T>(rng: Rng, items: readonly T[]): T {
-  return items[Math.floor(rng() * items.length)];
-}
-
 /** Weighted pick. `weights` must be the same length as `items` and sum > 0. */
 export function pickWeighted<T>(rng: Rng, items: readonly T[], weights: readonly number[]): T {
   let total = 0;
@@ -35,13 +31,4 @@ export function pickWeighted<T>(rng: Rng, items: readonly T[], weights: readonly
     if (roll <= 0) return items[i];
   }
   return items[items.length - 1];
-}
-
-export function shuffle<T>(rng: Rng, items: readonly T[]): T[] {
-  const out = items.slice();
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
 }

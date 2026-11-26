@@ -54,7 +54,7 @@
     "prebuild:clean": "expo prebuild --clean",
     "preflight": "node scripts/preflight.js",
     "legal": "node scripts/build-legal-pages.js",
-    "update": "eas update --channel production"
+    "update": "npm run typecheck && npm run lint && npm test && npx eas-cli update --channel production --environment production"
   },
   "private": true,
   "reanimated": {

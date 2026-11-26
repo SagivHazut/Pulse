@@ -54,7 +54,15 @@ type Props = {
   overlay?: boolean;
 };
 
-export function TutorialOverlay({ onVisibleChange, overlay = false }: Props) {
+export function TutorialOverlay(props: Props) {
+  // Read once. A player who finished the tutorial before this screen mounted
+  // never sees the card again, and the card subscribes to the score, combo and
+  // status, so it used to render on every move for nothing.
+  const [needed] = useState(() => !usePlayerStore.getState().tutorialCompleted);
+  return needed ? <TutorialCard {...props} /> : null;
+}
+
+function TutorialCard({ onVisibleChange, overlay = false }: Props) {
   const theme = useTheme();
 
   const completed = usePlayerStore((s) => s.tutorialCompleted);

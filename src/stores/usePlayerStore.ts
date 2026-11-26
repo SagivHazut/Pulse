@@ -3,9 +3,9 @@ import { create } from 'zustand';
 import { evaluateAchievements, type Achievement, type AchievementStats } from '../game/achievements';
 import { dailyRewardAmount, dayKey, evaluateDaily, type DailyState } from '../game/dailyReward';
 import { DEFAULT_MODE } from '../game/modes';
-import { levelFromXp, levelProgress } from '../game/progression';
+import { levelFromXp } from '../game/progression';
 import { BLOCK_FINISHES } from '../theme/finishes';
-import { getTheme, THEMES } from '../theme/themes';
+import { THEMES } from '../theme/themes';
 import { track } from '../services/analytics';
 import { getPlayerData, patchPlayerData } from '../services/storage/playerData';
 import type { GameMode } from '../types';
@@ -275,7 +275,3 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set({ selectedMode: mode });
   },
 }));
-
-/** Convenience selectors. */
-export const selectLevelProgress = (state: PlayerState) => levelProgress(state.xp);
-export const selectActiveTheme = (state: PlayerState) => getTheme(state.selectedTheme);

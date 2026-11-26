@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -57,35 +57,11 @@ export function Board({
 }: Props) {
   const theme = useTheme();
   const { cellSize, cellStride, padding, boardSize } = metrics;
-  // Subscribed here rather than passed down, so a drag re-renders the board
-  // alone — see useDragStore.
-  const preview = useDragStore((s) => s.preview);
-  const draggingPiece = useDragStore((s) => s.draggingPiece);
-
   const clearingKeys = useMemo(() => {
     const set = new Set<string>();
     for (const c of clearingCells) set.add(coordKey(c.row, c.col));
     return set;
   }, [clearingCells]);
-
-  /**
-   * Lines the current preview would complete. Recomputed only when the snapped
-   * target changes, so this never runs during a drag frame.
-   *
-   * Judged against the settled board: during a clear's burst, the displayed one
-   * still holds the bursting rows, and every hover lit them up again.
-   */
-  const completing = useMemo(() => {
-    if (!preview?.valid || !draggingPiece) return null;
-    try {
-      const next = placePiece(settledBoard, draggingPiece, preview.row, preview.col).board;
-      const lines = findCompletedLines(next);
-      if (lines.rows.length === 0 && lines.cols.length === 0) return null;
-      return lines;
-    } catch {
-      return null;
-    }
-  }, [settledBoard, draggingPiece, preview]);
 
   // --- tension pulse -------------------------------------------------------
   const pulse = useSharedValue(0);
@@ -128,26 +104,6 @@ export function Board({
     },
     [armedPowerUp, cellStride, onCellPress],
   );
-
-  const ghostCells = useMemo(() => {
-    if (!preview || !draggingPiece) return [];
-    return (
-      draggingPiece.cells
-        // `r`/`c` are the cell's offset *within the piece*, carried through so the
-        // ghost can be keyed by it. Keying by absolute board position instead
-        // changed every key each time the piece crossed a cell boundary, so React
-        // tore down and rebuilt every ghost view ~20 times a second mid-drag
-        // instead of updating two numbers on each.
-        .map((cell) => ({
-          r: cell.r,
-          c: cell.c,
-          row: preview.row + cell.r,
-          col: preview.col + cell.c,
-          power: cell.power,
-        }))
-        .filter((c) => c.row >= 0 && c.col >= 0 && c.row < ROWS && c.col < COLUMNS)
-    );
-  }, [preview, draggingPiece]);
 
   return (
     <View
@@ -210,90 +166,7 @@ export function Board({
           )),
         )}
 
-        {/* Lines this drop would complete — the strongest signal on the board. */}
-        {/*
-          Keyed by slot, not by row: these are plain stateless Views, so reusing
-          the slot moves an existing view instead of unmounting one and mounting
-          another every time the hovered piece shifts.
-        */}
-        {completing?.rows.map((r, slot) => (
-          <View
-            key={`hl-row-${slot}`}
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: -2,
-              top: r * cellStride - 2,
-              width: COLUMNS * cellStride - metrics.gap + 4,
-              height: cellSize + 4,
-              borderRadius: RADIUS.sm,
-              backgroundColor: theme.colors.accentSoft,
-              borderWidth: 1.5,
-              borderColor: theme.colors.accent,
-            }}
-          />
-        ))}
-        {completing?.cols.map((c, slot) => (
-          <View
-            key={`hl-col-${slot}`}
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              top: -2,
-              left: c * cellStride - 2,
-              height: ROWS * cellStride - metrics.gap + 4,
-              width: cellSize + 4,
-              borderRadius: RADIUS.sm,
-              backgroundColor: theme.colors.accentSoft,
-              borderWidth: 1.5,
-              borderColor: theme.colors.accent,
-            }}
-          />
-        ))}
-
-        {/* Placement ghost. Invalid is marked by shape as well as colour. */}
-        {ghostCells.map((cell) =>
-          preview?.valid ? (
-            <View
-              key={`ghost-${cell.r}-${cell.c}`}
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: cell.col * cellStride,
-                top: cell.row * cellStride,
-                opacity: 0.55,
-              }}
-            >
-              <Tile
-                size={cellSize}
-                skin={theme.blocks[draggingPiece?.colorId ?? 'aqua']}
-                power={cell.power}
-                emphasis={1}
-              />
-            </View>
-          ) : (
-            <View
-              key={`ghost-${cell.r}-${cell.c}`}
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                left: cell.col * cellStride,
-                top: cell.row * cellStride,
-                width: cellSize,
-                height: cellSize,
-                borderRadius: Math.max(4, cellSize * 0.22),
-                backgroundColor: theme.colors.ghostInvalid,
-                borderWidth: 2,
-                borderStyle: 'dashed',
-                borderColor: theme.colors.danger,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ color: theme.colors.danger, fontSize: cellSize * 0.45 }}>✕</Text>
-            </View>
-          ),
-        )}
+        <DragPreview settledBoard={settledBoard} metrics={metrics} />
 
         {/* Targeting grid for an armed power-up. */}
         {armedPowerUp && armedPowerUp !== 'shuffle' ? (
@@ -314,6 +187,154 @@ export function Board({
     </View>
   );
 }
+
+/**
+ * The placement ghost and the lines the drop would complete.
+ *
+ * A component of its own, and the only subscriber to the drag store on the
+ * board. The hovered cell changes about 20 times a second during a drag. When
+ * `Board` subscribed, each change reconciled all 64 cells for nothing.
+ */
+const DragPreview = memo(function DragPreview({
+  settledBoard,
+  metrics,
+}: {
+  settledBoard: BoardType;
+  metrics: BoardMetrics;
+}) {
+  const theme = useTheme();
+  const { cellSize, cellStride } = metrics;
+  const preview = useDragStore((s) => s.preview);
+  const draggingPiece = useDragStore((s) => s.draggingPiece);
+
+  /**
+   * Lines the current preview would complete. Recomputed only when the snapped
+   * target changes, so this never runs during a drag frame.
+   *
+   * Judged against the settled board: during a clear's burst, the displayed one
+   * still holds the bursting rows, and every hover lit them up again.
+   */
+  const completing = useMemo(() => {
+    if (!preview?.valid || !draggingPiece) return null;
+    try {
+      const next = placePiece(settledBoard, draggingPiece, preview.row, preview.col).board;
+      const lines = findCompletedLines(next);
+      if (lines.rows.length === 0 && lines.cols.length === 0) return null;
+      return lines;
+    } catch {
+      return null;
+    }
+  }, [settledBoard, draggingPiece, preview]);
+
+  const ghostCells = useMemo(() => {
+    if (!preview || !draggingPiece) return [];
+    return (
+      draggingPiece.cells
+        // `r`/`c` are the cell's offset *within the piece*, carried through so the
+        // ghost can be keyed by it. Keying by absolute board position instead
+        // changed every key each time the piece crossed a cell boundary, so React
+        // tore down and rebuilt every ghost view ~20 times a second mid-drag
+        // instead of updating two numbers on each.
+        .map((cell) => ({
+          r: cell.r,
+          c: cell.c,
+          row: preview.row + cell.r,
+          col: preview.col + cell.c,
+          power: cell.power,
+        }))
+        .filter((c) => c.row >= 0 && c.col >= 0 && c.row < ROWS && c.col < COLUMNS)
+    );
+  }, [preview, draggingPiece]);
+
+  return (
+    <>
+    {/* Lines this drop would complete — the strongest signal on the board. */}
+    {/*
+      Keyed by slot, not by row: these are plain stateless Views, so reusing
+      the slot moves an existing view instead of unmounting one and mounting
+      another every time the hovered piece shifts.
+    */}
+    {completing?.rows.map((r, slot) => (
+      <View
+        key={`hl-row-${slot}`}
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: -2,
+          top: r * cellStride - 2,
+          width: COLUMNS * cellStride - metrics.gap + 4,
+          height: cellSize + 4,
+          borderRadius: RADIUS.sm,
+          backgroundColor: theme.colors.accentSoft,
+          borderWidth: 1.5,
+          borderColor: theme.colors.accent,
+        }}
+      />
+    ))}
+    {completing?.cols.map((c, slot) => (
+      <View
+        key={`hl-col-${slot}`}
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: -2,
+          left: c * cellStride - 2,
+          height: ROWS * cellStride - metrics.gap + 4,
+          width: cellSize + 4,
+          borderRadius: RADIUS.sm,
+          backgroundColor: theme.colors.accentSoft,
+          borderWidth: 1.5,
+          borderColor: theme.colors.accent,
+        }}
+      />
+    ))}
+
+    {/* Placement ghost. Invalid is marked by shape as well as colour. */}
+    {ghostCells.map((cell) =>
+      preview?.valid ? (
+        <View
+          key={`ghost-${cell.r}-${cell.c}`}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: cell.col * cellStride,
+            top: cell.row * cellStride,
+            opacity: 0.55,
+          }}
+        >
+          <Tile
+            size={cellSize}
+            skin={theme.blocks[draggingPiece?.colorId ?? 'aqua']}
+            power={cell.power}
+            emphasis={1}
+          />
+        </View>
+      ) : (
+        <View
+          key={`ghost-${cell.r}-${cell.c}`}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: cell.col * cellStride,
+            top: cell.row * cellStride,
+            width: cellSize,
+            height: cellSize,
+            borderRadius: Math.max(4, cellSize * 0.22),
+            backgroundColor: theme.colors.ghostInvalid,
+            borderWidth: 2,
+            borderStyle: 'dashed',
+            borderColor: theme.colors.danger,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text style={{ color: theme.colors.danger, fontSize: cellSize * 0.45 }}>✕</Text>
+        </View>
+      ),
+    )}
+    </>
+  );
+});
 
 const styles = StyleSheet.create({
   frame: {

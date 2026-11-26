@@ -8,7 +8,7 @@ import {
   PULSE_METER,
   SAVE_VERSION,
 } from '../constants/config';
-import { createEmptyBoard, occupancy, toOccupancyGrid } from '../game/engine/board';
+import { createEmptyBoard, toOccupancyGrid } from '../game/engine/board';
 import { isGameOver } from '../game/engine/placement';
 import { reviveBoard } from '../game/engine/revive';
 import { resolveTurn, type ResolvedTurn } from '../game/engine/turn';
@@ -1061,8 +1061,3 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ status: 'idle', clearingCells: [], armedPowerUp: null, lastClear: null });
   },
 }));
-
-/** Occupancy of the live board, used by the tension visuals. */
-export function currentOccupancy(): number {
-  return occupancy(useGameStore.getState().board);
-}

@@ -373,15 +373,9 @@ export function GameScreen() {
     showToast(`Pulse full — free ${lastAward.kind} power-up!`, 'success');
   }, [lastAward]);
 
+  // Shared with the clear beams and the bomb ring in the effects layer, so they
+  // stay on the rows and columns they light while the board shakes.
   const shakeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: shake.value * 7 }, { translateY: shake.value * 3 }],
-  }));
-  /**
-   * The same shake for the clear beams and the bomb ring. They sit in the
-   * effects layer, outside the board, and without it they drifted 3–6pt off the
-   * very rows and columns they were lighting, at their brightest moment.
-   */
-  const fxShakeStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shake.value * 7 }, { translateY: shake.value * 3 }],
   }));
   const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value }));
@@ -641,7 +635,7 @@ export function GameScreen() {
                 width: GAME_CONFIG.columns * metrics.cellStride - metrics.gap,
                 height: GAME_CONFIG.rows * metrics.cellStride - metrics.gap,
               },
-              fxShakeStyle,
+              shakeStyle,
             ]}
           >
             <ClearFx

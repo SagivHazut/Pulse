@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from '../../constants/config';
-import type { Board, CellState, Coord } from '../../types';
+import type { Board, CellState } from '../../types';
 
 export type BoardSize = { rows: number; columns: number };
 
@@ -30,10 +30,6 @@ export function getCell(board: Board, row: number, col: number): CellState {
   return isInside(board, row, col) ? board[row][col] : null;
 }
 
-export function isOccupied(board: Board, row: number, col: number): boolean {
-  return getCell(board, row, col) !== null;
-}
-
 export function countFilled(board: Board): number {
   let n = 0;
   for (const row of board) {
@@ -51,20 +47,6 @@ export function totalCells(board: Board): number {
 export function occupancy(board: Board): number {
   const total = totalCells(board);
   return total === 0 ? 0 : countFilled(board) / total;
-}
-
-export function isEmptyBoard(board: Board): boolean {
-  return countFilled(board) === 0;
-}
-
-export function filledCoords(board: Board): Coord[] {
-  const out: Coord[] = [];
-  for (let r = 0; r < board.length; r += 1) {
-    for (let c = 0; c < board[r].length; c += 1) {
-      if (board[r][c]) out.push({ row: r, col: c });
-    }
-  }
-  return out;
 }
 
 /**

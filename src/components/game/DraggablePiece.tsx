@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import {
+  canClaimDrag,
   canPlaceOnGrid,
   cellUnderPiece,
   clearFullLines,
@@ -263,31 +264,42 @@ export const DraggablePiece = memo(function DraggablePiece({
       };
     };
 
+    /**
+     * Take the drag for this pan. `dx`/`dy` are the finger's offset from the
+     * slot centre. Called at touch-down, or later for a touch that had to wait
+     * for another drag to end (see `canClaimDrag`).
+     */
+    const claim = (dx: number, dy: number) => {
+      'worklet';
+      owns.value = 1;
+
+      lastRow.value = -999;
+      lastCol.value = -999;
+      lastValid.value = -1;
+
+      motion.session.value += 1;
+      dragId.value = motion.session.value;
+      motion.owner.value = dragId.value;
+
+      motion.pieceId.value = id;
+      motion.active.value = 1;
+      motion.wobble.value = 0;
+      motion.scale.value = trayScale;
+      track(dx, dy);
+      // `mass` is pinned: Reanimated 4 defaults it to 4, which turned this
+      // pickup into a 1.2x swell and a second and a half of wobble.
+      motion.scale.value = withSpring(1, { damping: 16, stiffness: 320, mass: 1 });
+      runOnJS(beginDrag)();
+    };
+
     return Gesture.Pan()
       .enabled(enabled)
       .minDistance(0)
       .onBegin((event) => {
         'worklet';
-        // One drag at a time: a second finger, a thumb or a palm on another
-        // slot is ignored outright rather than taking over the drag. Nor can a
-        // piece already dropped be picked up again from its (now empty) slot
-        // while the store is still placing it.
-        if (motion.owner.value !== 0 || motion.landed.value.some((entry) => entry.id === id)) {
-          owns.value = 0;
-          return;
-        }
-        owns.value = 1;
-
-        lastRow.value = -999;
-        lastCol.value = -999;
-        lastValid.value = -1;
-
-        motion.session.value += 1;
-        dragId.value = motion.session.value;
-        motion.owner.value = dragId.value;
-
         // `x`/`y` are relative to this slot-sized view, which is centred on the
         // slot centre, so this needs no cross-platform window coordinates.
+        // Recorded even when the drag is refused: a late claim needs them.
         grabX.value = event.x - half;
         grabY.value = event.y - half;
         downX.value = event.absoluteX;
@@ -295,19 +307,16 @@ export const DraggablePiece = memo(function DraggablePiece({
         slipX.value = 0;
         slipY.value = 0;
 
-        motion.pieceId.value = id;
-        motion.active.value = 1;
-        motion.wobble.value = 0;
-        motion.scale.value = trayScale;
-        track(grabX.value, grabY.value);
-        // `mass` is pinned: Reanimated 4 defaults it to 4, which turned this
-        // pickup into a 1.2x swell and a second and a half of wobble.
-        motion.scale.value = withSpring(1, { damping: 16, stiffness: 320, mass: 1 });
-        runOnJS(beginDrag)();
+        // One drag at a time: a second finger, a thumb or a palm on another
+        // slot never takes over a live drag.
+        owns.value = 0;
+        if (canClaimDrag(motion.owner.value, motion.landed.value, id)) {
+          claim(grabX.value, grabY.value);
+        }
       })
       .onStart((event) => {
         'worklet';
-        if (owns.value === 0 || event.numberOfPointers !== 1) return;
+        if (event.numberOfPointers !== 1) return;
         // Translation counts from wherever RNGH last zeroed it, so this is the
         // finger travel from touch-down to that point, whenever it was.
         slipX.value = event.absoluteX - event.translationX - downX.value;
@@ -315,11 +324,15 @@ export const DraggablePiece = memo(function DraggablePiece({
       })
       .onUpdate((event) => {
         'worklet';
-        if (owns.value === 0) return;
         // Translation, not absolute position, carries the rest of the drag: it
         // stays continuous when a second finger lands; a centroid does not.
         const dx = grabX.value + slipX.value + event.translationX;
         const dy = grabY.value + slipY.value + event.translationY;
+        if (owns.value === 0) {
+          // Refused at touch-down. Take over as soon as the other drag ends.
+          if (!canClaimDrag(motion.owner.value, motion.landed.value, id)) return;
+          claim(dx, dy);
+        }
         const { row, col } = track(dx, dy);
 
         const near =

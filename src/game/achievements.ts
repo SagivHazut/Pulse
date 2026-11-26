@@ -80,15 +80,6 @@ export const ACHIEVEMENTS: readonly Achievement[] = [
   },
 ];
 
-export const ACHIEVEMENTS_BY_ID: Readonly<Record<AchievementId, Achievement>> =
-  ACHIEVEMENTS.reduce(
-    (acc, a) => {
-      acc[a.id] = a;
-      return acc;
-    },
-    {} as Record<AchievementId, Achievement>,
-  );
-
 export type AchievementStats = {
   highScore: number;
   bestCombo: number;

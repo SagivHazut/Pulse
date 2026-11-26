@@ -26,6 +26,20 @@ describe('generatePieces', () => {
     expect(a.map((p) => p.colorId)).toEqual(b.map((p) => p.colorId));
   });
 
+  /**
+   * The regression. A resumed run keeps the ids of its hand from the launch
+   * before. The first hand of the next launch used the same ids, and the piece
+   * that reused the id of the last piece dropped could not be picked up.
+   */
+  it('never reuses the ids of a hand dealt in an earlier launch', () => {
+    const saved = generatePieces(createEmptyBoard(), { rng: createRng(7) });
+    resetPieceIds(); // The app restarts, and the saved hand is resumed.
+    const next = generatePieces(createEmptyBoard(), { rng: createRng(7) });
+
+    const savedIds = new Set(saved.map((piece) => piece.id));
+    expect(next.filter((piece) => savedIds.has(piece.id))).toEqual([]);
+  });
+
   it('gives unique ids to every piece', () => {
     const ids = new Set<string>();
     for (let i = 0; i < 20; i += 1) {

@@ -22,15 +22,31 @@ export const BLOCK_COLOR_IDS: readonly BlockColorId[] = [
 const POWER_TYPES = Object.keys(POWER_BLOCK_CONFIG.weights) as PowerType[];
 const POWER_WEIGHTS = POWER_TYPES.map((t) => POWER_BLOCK_CONFIG.weights[t]);
 
+/**
+ * Piece ids must be unique across app launches, not only inside one.
+ *
+ * A resumed run brings its hand from an earlier launch, ids included. The
+ * counter restarts with the app, and the first hand of every launch got the
+ * same ids, so the hand dealt after a resumed one repeated them slot for slot.
+ * The tray and the drag layer key their views by id: the new piece took over
+ * the view of the piece just dropped, was drawn on the board where that one
+ * landed, and could never be picked up. The run was stuck.
+ */
+function newLaunchStamp(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+let launchStamp = newLaunchStamp();
 let pieceCounter = 0;
 
 function nextPieceId(): string {
   pieceCounter += 1;
-  return `p${pieceCounter}`;
+  return `p${launchStamp}-${pieceCounter}`;
 }
 
-/** Test hook so ids are stable across runs. */
+/** Test hook. It starts the ids again, as a new app launch does. */
 export function resetPieceIds(): void {
+  launchStamp = newLaunchStamp();
   pieceCounter = 0;
 }
 

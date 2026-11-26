@@ -246,3 +246,25 @@ export function shouldReleaseDragLayer(
   'worklet';
   return finished && session === dragId;
 }
+
+/**
+ * May this piece's pan take the drag now?
+ *
+ * One drag at a time, and a piece already dropped cannot be picked up again
+ * while the store is still placing it. Asked at touch-down and again on every
+ * move of a pan that was refused, so a finger that landed during another drag
+ * takes over when that drag ends. It used to stay dead until it was lifted: a
+ * two-thumb player who touched the next piece early dragged nothing at all.
+ */
+export function canClaimDrag(
+  owner: number,
+  landed: readonly { id: string }[],
+  pieceId: string,
+): boolean {
+  'worklet';
+  if (owner !== 0) return false;
+  for (let i = 0; i < landed.length; i += 1) {
+    if (landed[i].id === pieceId) return false;
+  }
+  return true;
+}

@@ -210,16 +210,4 @@ export function duckMusic(ducked: boolean): void {
   });
 }
 
-export function releaseAudio(): void {
-  for (const pool of sfxPools.values()) {
-    for (const player of pool.players) safe(() => player.remove());
-  }
-  sfxPools.clear();
-  safe(() => musicBase?.remove());
-  safe(() => musicTension?.remove());
-  musicBase = null;
-  musicTension = null;
-  initialized = false;
-}
-
 export type { SfxName };

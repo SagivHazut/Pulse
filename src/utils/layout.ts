@@ -1,4 +1,4 @@
-import { Dimensions, PixelRatio } from 'react-native';
+import { PixelRatio } from 'react-native';
 
 import { computeBoardMetricsWith, type BoardMetrics } from '../game/boardMetrics';
 
@@ -36,6 +36,3 @@ export function computeBoardMetrics(
     reserved,
   );
 }
-
-const initial = Dimensions.get('window');
-export const DEFAULT_METRICS = computeBoardMetrics(initial.width, initial.height);

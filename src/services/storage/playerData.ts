@@ -33,16 +33,3 @@ export function patchPlayerData(patch: Partial<PlayerData>): PlayerData {
   setJson(STORAGE_KEYS.player, current);
   return current;
 }
-
-/**
- * Wipe progress but keep what the player earned where we safely can.
- * Used only when a save turns out to be unreadable.
- */
-export function resetPlayerData(keepHighScore = true): PlayerData {
-  const highScores = keepHighScore
-    ? loadPlayerData().highScores
-    : { ...DEFAULT_PLAYER_DATA.highScores };
-  current = { ...DEFAULT_PLAYER_DATA, highScores };
-  setJson(STORAGE_KEYS.player, current);
-  return current;
-}

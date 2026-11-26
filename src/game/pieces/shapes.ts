@@ -1,5 +1,3 @@
-import type { PieceCell } from '../../types';
-
 export type ShapeDef = {
   id: string;
   /** Occupied offsets, normalized so min row and min col are both 0. */
@@ -76,20 +74,3 @@ function parse(raw: RawShape): ShapeDef {
 }
 
 export const SHAPES: readonly ShapeDef[] = RAW_SHAPES.map(parse);
-
-export const SHAPES_BY_ID: Readonly<Record<string, ShapeDef>> = SHAPES.reduce(
-  (acc, s) => {
-    acc[s.id] = s;
-    return acc;
-  },
-  {} as Record<string, ShapeDef>,
-);
-
-export function shapeTileCount(shape: ShapeDef): number {
-  return shape.cells.length;
-}
-
-/** Piece cells for a shape, with no power tiles applied. */
-export function toPieceCells(shape: ShapeDef): PieceCell[] {
-  return shape.cells.map((c) => ({ r: c.r, c: c.c, power: null }));
-}

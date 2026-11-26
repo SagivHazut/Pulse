@@ -428,12 +428,6 @@ const MONO: Theme = {
  */
 export const THEMES: readonly Theme[] = [NEON, OCEAN, CANDY, GALAXY, EMBER, ICE, RETRO, MONO];
 
-export const DEFAULT_THEME_ID = NEON.id;
-
 export function getTheme(id: string): Theme {
   return THEMES.find((t) => t.id === id) ?? NEON;
-}
-
-export function isThemeUnlockable(theme: Theme, level: number): boolean {
-  return level >= theme.unlockLevel;
 }

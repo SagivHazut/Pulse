@@ -45,6 +45,13 @@ export function DailyRewardSheet({ visible, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [claimed, setClaimed] = useState<Claimed | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * True while a rewarded ad request is pending. A ref, because state is one
+   * render late for a second tap. While it is set the sheet cannot close or
+   * claim: a closed sheet let the ad open over a game started in the meantime,
+   * and a plain claim made the ad pay nothing.
+   */
+  const adPending = useRef(false);
   const state = dailyState();
 
   // The reveal's live region covers Android; iOS ignores it entirely.
@@ -70,6 +77,7 @@ export function DailyRewardSheet({ visible, onClose }: Props) {
    * animation, so the reset is invisible.
    */
   const handleClose = useCallback(() => {
+    if (adPending.current) return;
     if (closeTimer.current) {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
@@ -93,28 +101,38 @@ export function DailyRewardSheet({ visible, onClose }: Props) {
   );
 
   const handleClaim = useCallback(() => {
+    if (adPending.current) return;
     const day = state.day;
     finish(claimDaily(1), day, false);
   }, [claimDaily, finish, state.day]);
 
   const handleDouble = useCallback(async () => {
-    if (busy) return;
+    if (adPending.current) return;
+    adPending.current = true;
     const day = state.day;
     setBusy(true);
     setAdInFlight(true);
     let amount = 0;
-    const result = await showRewarded('daily_double', () => {
-      amount = claimDaily(2);
-    });
-    setAdInFlight(false);
-    setBusy(false);
+    let message: string | undefined;
+    try {
+      message = (
+        await showRewarded('daily_double', () => {
+          amount = claimDaily(2);
+        })
+      ).message;
+    } finally {
+      // Always released: a lock left set would make the sheet impossible to close.
+      adPending.current = false;
+      setAdInFlight(false);
+      setBusy(false);
+    }
 
     if (amount > 0) {
       finish(amount, day, true);
       return;
     }
-    if (result.message) showToast(result.message, 'warning');
-  }, [busy, claimDaily, finish, setAdInFlight, state.day]);
+    if (message) showToast(message, 'warning');
+  }, [claimDaily, finish, setAdInFlight, state.day]);
 
   if (claimed) {
     const isMystery = claimed.day === DAILY_REWARD.cycle.length;

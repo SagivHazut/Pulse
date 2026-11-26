@@ -8,6 +8,7 @@ import {
   clearFullLines,
   fingerInTray,
   shouldReleaseDragLayer,
+  canClaimDrag,
   isOffBoard,
   liftForPiece,
   pieceCenterForCell,
@@ -380,5 +381,21 @@ describe('clearFullLines', () => {
         }
       }
     }
+  });
+});
+
+describe('canClaimDrag', () => {
+  it('lets a pan take a free drag', () => {
+    expect(canClaimDrag(0, [], 'p1')).toBe(true);
+    expect(canClaimDrag(0, [{ id: 'p2' }], 'p1')).toBe(true);
+  });
+
+  it('refuses while another finger holds the drag, and allows it once released', () => {
+    expect(canClaimDrag(7, [], 'p1')).toBe(false);
+    expect(canClaimDrag(0, [], 'p1')).toBe(true);
+  });
+
+  it('refuses a piece that is dropped and waiting for the store to place it', () => {
+    expect(canClaimDrag(0, [{ id: 'p1' }], 'p1')).toBe(false);
   });
 });

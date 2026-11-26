@@ -179,7 +179,6 @@ export const ANIMATION = {
 export const STORAGE_KEYS = {
   player: 'pb.player.v1',
   session: 'pb.session.v1',
-  monetization: 'pb.monetization.v1',
 } as const;
 
 export const SAVE_VERSION = 1;

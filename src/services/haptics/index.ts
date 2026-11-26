@@ -13,10 +13,6 @@ export function setHapticsEnabled(value: boolean): void {
   enabled = value;
 }
 
-export function hapticsEnabled(): boolean {
-  return enabled;
-}
-
 const supported = Platform.OS === 'ios' || Platform.OS === 'android';
 
 function run(fn: () => Promise<void>): void {
